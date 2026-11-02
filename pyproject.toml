@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rot8"
+version = "0.9"
+description = "Automated Rotational Barrier Search"
+requires-python = ">=3.11"
+dependencies = [
+    "ase",
+    "numpy",
+    "scipy", 
+    "e3nn==0.4.4",
+    "aimnet",
+    "fairchem-core",
+    "ensemble-analyzer>=1.1",
+]
+
+[project.scripts]
+rot8 = "rot8.main:main"
+rotobond = "rotobond.cli:main"
+rot8_tscheck = "rot8.analysis.ts_cli:main"
+rot8_timing = "rot8.analysis.timing:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+# Real errors only: syntax, undefined names, unused imports/variables.
+select = ["E9", "F"]
+
+[tool.ruff.lint.per-file-ignores]
+# Package __init__ files re-export the public API.
+"__init__.py" = ["F401"]

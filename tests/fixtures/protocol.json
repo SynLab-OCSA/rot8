@@ -1,0 +1,18 @@
+{
+    "step1": {
+        "opt": true,
+        "engine": "aimnet",
+        "method": "aimnet2_wb97m_d3_0.pt",
+        "fmax": 0.05
+    },
+    "step2": {
+        "opt": false,
+        "freq": true
+    },
+    "step3": {
+        "opt": true,
+        "engine": "aimnet",
+        "method": "aimnet2_wb97m_d3_0.pt",
+        "fmax": 0.01
+    }
+}

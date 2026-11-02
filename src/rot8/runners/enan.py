@@ -1,0 +1,193 @@
+"""Runner for ensemble-analyzer optimization and PCA steps."""
+
+from __future__ import annotations
+
+import os
+import sys
+import json
+import argparse
+
+from rot8.runners._workdir import work_in_dir
+
+import ensemble_analyzer.launch as enan_launch
+from ensemble_analyzer.cli.clustering import main as run_pca_cli
+
+
+class EnAnRunner:
+    """Runner wrapping ensemble-analyzer optimisation and PCA workflows.
+
+    Handles protocol injection (TS, frozen), argument building, and the
+    sys.argv monkeypatch required to call ensemble-analyzer's internal CLI.
+    """
+
+    def __init__(self, base_args: argparse.Namespace) -> None:
+        self.base_args = base_args
+
+    @staticmethod
+    def _is_opt_step(step) -> bool:
+        return isinstance(step, dict) and step.get("opt")
+
+    @staticmethod
+    def _load_protocol(path: str) -> dict:
+        with open(path) as f:
+            return json.load(f)
+
+    @staticmethod
+    def _dump_protocol(protocol: dict, outdir: str, name: str) -> str:
+        out_path = os.path.join(outdir, name)
+        with open(out_path, "w") as f:
+            json.dump(protocol, f, indent=4)
+        return out_path
+
+    @staticmethod
+    def _inject_ts(protocol_path: str, outdir: str) -> str:
+        """Inject ``"ts": true`` and ``"no_prune": true`` into every opt step of the protocol."""
+        protocol = EnAnRunner._load_protocol(protocol_path)
+        for step in protocol.values():
+            if EnAnRunner._is_opt_step(step):
+                step["ts"] = True
+                step["no_prune"] = True
+        return EnAnRunner._dump_protocol(protocol, outdir, "protocol_ts.json")
+
+    @staticmethod
+    def _build_frozen_protocol(protocol_path: str, outdir: str, dihedral: list, fix_type: str = "dihedral") -> str:
+        """Build a frozen protocol with constrained + TS steps for each original opt step.
+
+        Each original opt step is replaced by two steps:
+        - a constrained optimisation with the dihedral/atoms fixed and a relaxed fmax
+        - a TS optimisation with ``"ts": true``
+
+        Args:
+            protocol_path (str): Path to the original protocol JSON.
+            outdir (str): Output directory for the frozen protocol.
+            dihedral (list): Four-atom dihedral indices [i, j, k, l] for the constraint.
+            fix_type (str): ``"dihedral"`` freezes the dihedral angle, ``"atom"`` freezes individual atoms.
+
+        Returns:
+            str: Path to the frozen protocol file.
+        """
+        protocol = EnAnRunner._load_protocol(protocol_path)
+        new_protocol = {}
+        idx = 0
+        freeze_constrains = [[i] for i in dihedral] if fix_type == "atom" else [dihedral]
+        for step in protocol.values():
+            if EnAnRunner._is_opt_step(step):
+                orig_fmax = step.get("fmax", 0.05)
+                constrained = dict(step)
+                constrained.pop("ts", None)
+                existing = constrained.get("constrains", [])
+                constrained["constrains"] = existing + freeze_constrains
+                constrained["fmax"] = orig_fmax * 1.25
+                new_protocol[str(idx)] = constrained
+                idx += 1
+                ts_step = dict(step)
+                ts_step["ts"] = True
+                ts_step["maxiter"] = 1000
+                ts_step["no_prune"] = True
+                new_protocol[str(idx)] = ts_step
+                idx += 1
+            else:
+                new_protocol[str(idx)] = step
+                idx += 1
+        return EnAnRunner._dump_protocol(new_protocol, outdir, "protocol_frozen.json")
+
+    def _build_enan_args(self, ensemble: str, protocol: str, mode: str) -> list[str]:
+        """Build the argument list for ensemble_analyzer launch.
+
+        Args:
+            ensemble (str): Path to the ensemble XYZ file.
+            protocol (str): Path to the protocol JSON.
+            mode (str): Mode identifier (``"min"``, ``"ts"``, or ``"frozen"``)
+                used for the log file name.
+
+        Returns:
+            list[str]: List of CLI arguments.
+        """
+        args = [
+            "ensemble_analyzer",
+            "-e", ensemble,
+            "-p", protocol,
+            "-o", f"enan_{mode}.log",
+            "-cpu", str(self.base_args.cpu),
+            "--definition", "4",
+        ]
+        if self.base_args.disable_color:
+            args.append("--disable-color")
+        if not self.base_args.exclude_H:
+            args.append("--exclude-H")
+        return args
+
+    def optimize(self, ensemble: str, protocol: str, output_dir: str, mode: str = "min") -> str:
+        """Run ensemble-analyzer optimisation in *output_dir*.
+
+        Depending on *mode*, the protocol is modified before launch:
+        ``"ts"`` injects TS flags, ``"frozen"`` builds a two-step
+        constrained + TS protocol, and ``"min"`` uses the protocol as-is.
+
+        Args:
+            ensemble (str): Path to the ensemble XYZ file.
+            protocol (str): Path to the protocol JSON.
+            output_dir (str): Working directory for the optimisation.
+            mode (str): One of ``"min"``, ``"ts"``, or ``"frozen"``.
+
+        Returns:
+            str: Path to the final ensemble XYZ.
+        """
+        abs_ensemble = os.path.abspath(ensemble)
+        abs_protocol = os.path.abspath(protocol)
+        abs_outdir = os.path.abspath(output_dir)
+
+        with work_in_dir(abs_outdir):
+            if mode == "ts":
+                abs_protocol = self._inject_ts(abs_protocol, ".")
+            elif mode == "frozen":
+                abs_protocol = self._build_frozen_protocol(abs_protocol, ".", self.base_args.dihedral, self.base_args.fix)
+
+            enan_args = self._build_enan_args(abs_ensemble, abs_protocol, mode)
+            old_argv = sys.argv
+            sys.argv = enan_args
+            try:
+                enan_launch.main()
+            finally:
+                sys.argv = old_argv
+
+        return os.path.join(abs_outdir, "final_ensemble.xyz")
+
+    def run_pca(self, ensembles: list, output_dir: str) -> str:
+        """Run PCA clustering on a list of ensemble XYZ files.
+
+        Combines all ensembles into a single XYZ file, then invokes the
+        ensemble-analyzer PCA CLI.
+
+        Args:
+            ensembles (list): List of paths to ensemble XYZ files.
+            output_dir (str): Working directory for the PCA.
+
+        Returns:
+            str: Path to the clustered XYZ output.
+        """
+        abs_ensembles = [os.path.abspath(e) for e in ensembles]
+        abs_outdir = os.path.abspath(output_dir)
+
+        with work_in_dir(abs_outdir):
+            combined_xyz = "combined_ensembles.xyz"
+            with open(combined_xyz, "w") as outfile:
+                for f in abs_ensembles:
+                    with open(f, "r") as infile:
+                        data = infile.read().rstrip("\n")
+                    if data:
+                        outfile.write(data)
+                        outfile.write("\n")
+
+            cli_args = ['clustering.py', combined_xyz, "--title", "Final Orchestrator PCA", "--no-legend"]
+            if not self.base_args.exclude_H:
+                cli_args.append("--no-H")
+
+            old_argv = sys.argv
+            sys.argv = cli_args
+            try:
+                run_pca_cli()
+            finally:
+                sys.argv = old_argv
+
+        return os.path.join(abs_outdir, "clustered.xyz")

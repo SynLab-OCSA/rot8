@@ -1,0 +1,128 @@
+"""TS validation + report generation for rot8 TS checkpoint directories."""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import glob
+import os
+import sys
+from typing import List
+
+from rot8.analysis.report import (
+    DEFAULT_ALPHA, DEFAULT_CUT_OFF, DEFAULT_PRESSURE, DEFAULT_TEMP,
+    _parse_checkpoint, ReportGenerator,
+)
+from rot8.analysis.ts_checker import TSChecker
+from rot8.analysis.ts_movie import process_ts_dir
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(
+        description="Re-run TS displacement validation + generate GS/TS report."
+    )
+    ap.add_argument("workdir", help="Rot8 working directory")
+    ap.add_argument("--dihedral", "-d", nargs=4, type=int, required=True,
+                    metavar=("I", "J", "K", "L"),
+                    help="Dihedral atom indices (0-based)")
+    ap.add_argument("--gs-threshold", type=float, default=None,
+                    help="Override hybridization thresholds with a single value (degrees)")
+    ap.add_argument("--torsional-threshold", type=float, default=None,
+                    help="Min dihedral change to consider mode torsional (degrees, default 3.0)")
+    ap.add_argument("-o", "--output", type=str, default=None,
+                    help="Write output to file instead of stdout")
+
+    report_grp = ap.add_argument_group("report options")
+    report_grp.add_argument("-T", "--temperature", type=float, default=DEFAULT_TEMP,
+                            help=f"Temperature (K) for Boltzmann weighting (default: {DEFAULT_TEMP})")
+    report_grp.add_argument("--step", type=int, default=None,
+                            help="Use energy from protocol step N (default: last step)")
+    report_grp.add_argument("--pressure", type=float, default=DEFAULT_PRESSURE,
+                            help=f"Pressure (kPa) for thermochemistry (default: {DEFAULT_PRESSURE})")
+    report_grp.add_argument("--cut-off", type=float, default=DEFAULT_CUT_OFF, dest="cut_off",
+                            help=f"qRRHO cut-off frequency in cm\u207b\u00b9 (default: {DEFAULT_CUT_OFF})")
+    report_grp.add_argument("--alpha", type=int, default=DEFAULT_ALPHA,
+                            help=f"qRRHO damping alpha (default: {DEFAULT_ALPHA})")
+    report_grp.add_argument("--linear", action="store_true",
+                            help="Molecule is linear")
+    report_grp.add_argument("--mult", type=int, default=1,
+                            help="Spin multiplicity for electronic entropy (default: 1)")
+    args = ap.parse_args()
+
+    if args.output:
+        with open(args.output, "w") as fh, contextlib.redirect_stdout(fh):
+            _run(args)
+    else:
+        _run(args)
+
+
+def _run(args: argparse.Namespace) -> None:
+    workdir = os.path.abspath(args.workdir)
+    dihedral: List[int] = list(args.dihedral)
+
+    ts_dirs: List[str] = []
+    for d in sorted(glob.glob(os.path.join(workdir, "step_*"))):
+        basename = os.path.basename(d)
+        if basename.endswith("_TS") and os.path.isfile(os.path.join(d, "checkpoint.json")):
+            ts_dirs.append(d)
+
+    if not ts_dirs:
+        print(f"[ERROR] No TS directories with checkpoint.json found in {workdir}")
+        sys.exit(1)
+
+    total_good = 0
+    total_bad = 0
+    total_confs = 0
+    for ts_dir in ts_dirs:
+        basename = os.path.basename(ts_dir)
+        ckpt_path = os.path.join(ts_dir, "checkpoint.json")
+        with open(ckpt_path) as f:
+            raw = _parse_checkpoint(f.read())
+        n_total = sum(1 for conf in raw.values() if conf.get("active", True))
+
+        checker = TSChecker(ts_dir, dihedral, gs_threshold=args.gs_threshold,
+                           torsional_threshold=args.torsional_threshold)
+        good, bad = checker.run()
+        total_good += len(good)
+        total_bad += len(bad)
+        total_confs += n_total
+
+        ng = len(good)
+        nb = len(bad)
+        if n_total == ng:
+            print(f"  [{basename}] {ng}/{n_total} torsional")
+        else:
+            print(f"  [{basename}] {ng}/{n_total} torsional, {nb} excluded")
+
+        n_movies = process_ts_dir(ts_dir, conf_numbers=good)
+        if n_movies:
+            print(f"           {n_movies} movie(s) written")
+
+    print(f"[DONE] {len(ts_dirs)} TS directories processed")
+    print(f"       Total conformers: {total_confs}")
+    print(f"       Good (torsional): {total_good}")
+    print(f"       Bad (non-torsional): {total_bad}")
+
+    print("\n" + "=" * 60)
+    print("  Generating report from updated checkpoints...")
+    print("=" * 60)
+    print()
+
+    report = ReportGenerator.run_from_workdir(
+        workdir=workdir, save=True, temperature=args.temperature,
+        gs_step=args.step, pressure=args.pressure,
+        cut_off=args.cut_off, alpha=args.alpha,
+        linear=args.linear, mult=args.mult,
+    )
+    if report:
+        print(report)
+
+    # Cleanup temporary filtered checkpoints
+    for ts_dir in ts_dirs:
+        fpath = os.path.join(ts_dir, ".checkpoint_filtered.json")
+        if os.path.isfile(fpath):
+            os.remove(fpath)
+
+
+if __name__ == "__main__":
+    main()

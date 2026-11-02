@@ -1,0 +1,194 @@
+import argparse
+import glob
+import os
+import sys
+from typing import List
+
+from ase.io import read
+
+from rot8.core.utils import _concatenate_xyz, _extract_energies, _protocol_ml_potential, _warn_protocol_mismatch
+from rot8.runners import EnAnRunner, Rot8Runner
+from rot8.logger import create_logger
+from rot8.analysis.report import ReportGenerator
+from rot8.analysis.ts_checker import TSChecker
+from rot8.analysis.timing import parse_rot8_out, format_detailed_table
+
+
+class Rot8Abort(RuntimeError):
+    """Raised when the workflow cannot continue; already logged as critical."""
+
+
+class Orchestrator:
+    """Orchestrator for the full rotational barrier search workflow.
+
+    Manages the sequence of phases:
+        1. Dihedral consistency check and correction.
+        2. Initial ensemble optimization (ground state).
+        3. Rotation loop: NEB rotation, TS optimization, product optimization.
+        4. Final PCA clustering.
+        5. Report generation.
+    """
+
+    def __init__(self, args: argparse.Namespace) -> None:
+        """Initialize the orchestrator with parsed command-line arguments.
+
+        Extracts engine and method from the protocol file if not set in
+        args, and creates the EnAn and Rot8 runners.
+
+        Args:
+            args: Parsed command-line arguments.
+        """
+        self.args = args
+        self.initial_ensemble = os.path.abspath(args.ensemble)
+        self.protocol = os.path.abspath(args.protocol)
+        self.freeze = args.freeze
+        self.dihedral = args.dihedral
+
+        engine_explicit = any(flag in sys.argv for flag in ['--engine', '-e'])
+        method_explicit = any(flag in sys.argv for flag in ['--method', '-m'])
+
+        proto_engine, proto_method = _protocol_ml_potential(self.protocol)
+
+        if not engine_explicit and not method_explicit and proto_engine and proto_method:
+            self.args.engine = proto_engine
+            self.args.method = proto_method
+        elif (engine_explicit or method_explicit) and proto_engine and proto_method:
+            _warn_protocol_mismatch(proto_engine, proto_method, self.args.engine, self.args.method)
+
+        self.enan_runner = EnAnRunner(args)
+        self.rot8_runner = Rot8Runner(args)
+        self.log_file = getattr(args, "output", None) or "rot8.out"
+        self.logger = create_logger(self.log_file, debug=bool(os.environ.get("DEBUG")), disable_color=args.disable_color)
+
+    def run(self) -> None:
+        """Execute the full rotational barrier search workflow."""
+        all_ensembles = []
+        gs_ensembles: List[str] = []
+        ts_ensembles: List[str] = []
+        ts_energies: List[float] = []
+
+        atoms_list = read(self.initial_ensemble, index=':')
+        if not isinstance(atoms_list, list):
+            atoms_list = [atoms_list]
+
+        if not atoms_list:
+            self.logger.critical_error("Startup", "The provided ensemble XYZ file is empty.")
+            raise Rot8Abort("The provided ensemble XYZ file is empty.")
+
+        from rot8.core.dihedral import _classify_hybridization
+        _, j, k, _ = self.dihedral
+        hybrid, _, self.angle_step = _classify_hybridization(atoms_list[0], j, k)
+
+        self.logger.startup(self.initial_ensemble, self.protocol, self.dihedral, self.angle_step, self.freeze)
+
+        # Dihedral Consistency Check + Correction
+        corrected_path, plan = self.rot8_runner.correct(atoms_list, self.dihedral, self.logger)
+
+        if plan.skipped:
+            self.logger.info(f"{self.logger.ARROW} {len(atoms_list)} conformer — skipping dihedral check")
+        elif plan.n_kept == 0:
+            self.logger.critical_error("Dihedral Check", "All conformers are outside tolerance.")
+            raise Rot8Abort("All conformers are outside tolerance.")
+
+        self.initial_ensemble = corrected_path
+
+        # Initial Optimization
+        init_dir = "step_000_GS"
+        self.logger.init_opt(init_dir)
+        self.logger.info(f"  {self.logger.ARROW} ensemble-analyzer log: {init_dir}/enan_min.log")
+        gs_ensemble = self.enan_runner.optimize(self.initial_ensemble, self.protocol, init_dir, mode="min")
+        gs_energies_initial = _extract_energies(gs_ensemble, "GS")
+        if gs_energies_initial:
+            self.logger.info(f"  {len(gs_energies_initial)} GS conformers, min E = {min(gs_energies_initial):.6f} Eh")
+        all_ensembles.append(gs_ensemble)
+        gs_ensembles.append(gs_ensemble)
+        self.logger.init_opt_done()
+
+        n_steps = int(360 / self.angle_step)
+
+        # Rotation Loop
+        for step in range(1, n_steps + 1):
+            current_angle = step * self.angle_step
+            self.logger.angle_start(current_angle)
+            step_prefix = f"step_{step:03d}_ang_{int(current_angle)}"
+
+            # Rotation
+            self.logger.rot8_step(step_prefix)
+            rot_dir = f"{step_prefix}_rot"
+            ts_ensemble, prod_ensemble = self.rot8_runner.rotate(gs_ensemble, self.dihedral, self.angle_step, rot_dir)
+            self.logger.rot8_done()
+
+            # TS Optimization (with optional frozen pre-optimization)
+            ts_dir = f"{step_prefix}_TS"
+            if self.freeze:
+                self.logger.enan_frozen_opt(step_prefix, self.args.fix)
+                self.logger.info(f"    {self.logger.ARROW} ensemble-analyzer log: {ts_dir}/enan_frozen.log")
+                self.enan_runner.optimize(ts_ensemble, self.protocol, ts_dir, mode="frozen")
+                self.logger.enan_frozen_done()
+            else:
+                self.logger.enan_ts_opt(step_prefix)
+                self.logger.info(f"    {self.logger.ARROW} ensemble-analyzer log: {ts_dir}/enan_ts.log")
+                self.enan_runner.optimize(ts_ensemble, self.protocol, ts_dir, mode="ts")
+                self.logger.enan_ts_done()
+
+            # TS Check — verify imaginary modes are torsional
+            TSChecker(os.path.abspath(ts_dir), self.dihedral, logger=self.logger,
+                      torsional_threshold=self.args.torsional_threshold).run()
+
+            ts_good_xyz = os.path.join(os.path.abspath(ts_dir), "good_TS.xyz")
+            if os.path.isfile(ts_good_xyz):
+                ts_ens_energies = _extract_energies(ts_good_xyz, f"TS_{step:03d}")
+                if ts_ens_energies:
+                    ts_energies.extend(ts_ens_energies)
+                    self.logger.info(f"    {self.logger.ARROW} TS energies: min {min(ts_ens_energies):.6f} Eh, "
+                                     f"collected {len(ts_ens_energies)} conformers")
+                all_ensembles.append(ts_good_xyz)
+                ts_ensembles.append(ts_good_xyz)
+            else:
+                self.logger.warn(f"    {self.logger.ARROW} No valid TS found for step {step:03d}, skipping")
+
+            # Product Optimization (skip last step — same as initial GS)
+            if step < n_steps:
+                self.logger.enan_prod_opt(step_prefix)
+                prod_dir = f"{step_prefix}_GS"
+                self.logger.info(f"    {self.logger.ARROW} ensemble-analyzer log: {prod_dir}/enan_min.log")
+                gs_ensemble = self.enan_runner.optimize(prod_ensemble, self.protocol, prod_dir, mode="min")
+                prod_energies = _extract_energies(gs_ensemble, f"Prod_{step:03d}")
+                if prod_energies:
+                    self.logger.info(f"    {self.logger.ARROW} Product min E = {min(prod_energies):.6f} Eh")
+                all_ensembles.append(gs_ensemble)
+                gs_ensembles.append(gs_ensemble)
+                self.logger.enan_prod_done()
+
+        # Final PCA (skip if ≤2 conformers — PCA is meaningless)
+        n_total = sum(1 for xyz in all_ensembles for line in open(xyz) if line.strip().isdigit())
+        if n_total > 2:
+            self.logger.pca_run()
+            pca_dir = "final_pca"
+            self.enan_runner.run_pca(all_ensembles, pca_dir)
+            self.logger.pca_done()
+        else:
+            self.logger.info(f"  Skipping PCA: only {n_total} conformer{'s' if n_total != 1 else ''}")
+
+        # Generate comprehensive GS/TS report
+        ReportGenerator.run_from_workdir(workdir=os.getcwd(), logger=self.logger)
+
+        # Cleanup temporary filtered checkpoints
+        for fpath in glob.glob(os.path.join(os.getcwd(), "step_*", ".checkpoint_filtered.json")):
+            os.remove(fpath)
+
+        # Write combined GS and TS ensemble XYZ files
+        _concatenate_xyz(gs_ensembles, "all_GS.xyz")
+        if ts_ensembles:
+            _concatenate_xyz(ts_ensembles, "all_TS.xyz")
+            self.logger.info(f"  Written all_TS.xyz ({len(ts_ensembles)} files concatenated)")
+        self.logger.info(f"  Written all_GS.xyz ({len(gs_ensembles)} files concatenated)")
+
+        self.logger.success()
+
+        # Timing table
+        log_path = os.path.join(os.getcwd(), self.log_file)
+        if os.path.isfile(log_path):
+            data = parse_rot8_out(log_path)
+            self.logger.info("\n" + format_detailed_table(data))
+
