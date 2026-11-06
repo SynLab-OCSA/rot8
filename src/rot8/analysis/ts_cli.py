@@ -13,6 +13,7 @@ from rot8.analysis.report import (
     DEFAULT_ALPHA, DEFAULT_CUT_OFF, DEFAULT_PRESSURE, DEFAULT_TEMP,
     _parse_checkpoint, ReportGenerator,
 )
+from rot8.analysis.freq_projection import reproject_checkpoint
 from rot8.analysis.ts_checker import TSChecker
 from rot8.analysis.ts_movie import process_ts_dir
 
@@ -56,6 +57,25 @@ def main() -> None:
         _run(args)
 
 
+def _reproject_legacy_frequencies(workdir: str, args: argparse.Namespace) -> None:
+    """Project out rigid-body modes from legacy 3N-frequency records and redo qRRHO.
+
+    Applies to every GS/TS checkpoint so that TS - GS barriers stay consistent.
+    Checkpoints already written by the projecting EnAn are left untouched.
+    """
+    for d in sorted(glob.glob(os.path.join(workdir, "step_*"))):
+        ckpt = os.path.join(d, "checkpoint.json")
+        if not os.path.isfile(ckpt):
+            continue
+        n = reproject_checkpoint(
+            ckpt, temperature=args.temperature, pressure=args.pressure,
+            cut_off=args.cut_off, alpha=args.alpha, linear=args.linear, mult=args.mult,
+        )
+        if n:
+            print(f"  [FREQ] {os.path.basename(d)}: {n} record(s) re-projected, "
+                  "qRRHO recomputed (backup: checkpoint.json.bak)")
+
+
 def _run(args: argparse.Namespace) -> None:
     workdir = os.path.abspath(args.workdir)
     dihedral: List[int] = list(args.dihedral)
@@ -69,6 +89,8 @@ def _run(args: argparse.Namespace) -> None:
     if not ts_dirs:
         print(f"[ERROR] No TS directories with checkpoint.json found in {workdir}")
         sys.exit(1)
+
+    _reproject_legacy_frequencies(workdir, args)
 
     total_good = 0
     total_bad = 0

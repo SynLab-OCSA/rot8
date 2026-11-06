@@ -99,5 +99,6 @@ def recompute_energy_record(
     rec["zpve"] = float(zpve)
     rec["H"] = float(h_corr)
     rec["G"] = float(G)
+    rec["G_E"] = float(G) - float(E)
     rec["S"] = float(S)
     return True
