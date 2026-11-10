@@ -48,6 +48,10 @@ rot8 <ensemble.xyz> --protocol <protocol.json> -d <i> <j> <k> <l> [options]
 | `--exclude-H`          | `False`       | Exclude hydrogen atoms from constraints        |
 | `--fmax-ci`            | `0.15`        | CI phase force convergence [eV/Å]              |
 | `--fmax-prerelax`      | `0.50`        | Pre-relaxation force convergence [eV/Å]        |
+| `--torsional-threshold`| `3.0`         | TS check: min j-k dihedral change along the imaginary mode [°] |
+| `--no-dominance`       | `False`       | TS check: keep TS whose mode twists another bond more than j-k |
+| `--max-imag`           | `1`           | TS check: max imaginary frequencies (`0` disables) |
+| `--dgs-min`            | `10`          | TS check: min distance from computed GS dihedrals [°] (`0` disables) |
 | `--cpu`                | `8`           | Maximum total CPUs                             |
 | `--min-cpu`            | `4`           | Maximum CPUs per NEB job                       |
 | `-o` `--output`        | `rot8.out`    | Log file                                       |
@@ -95,8 +99,21 @@ rot8_tscheck <workdir> -d <i> <j> <k> <l> [options]
 ```
 
 Re-validates the TS conformers in every `step_*_TS/` directory, deactivates
-the ones whose imaginary mode is not torsional or whose dihedral is too close
-to a GS reference, then regenerates `report_GS_TS.txt`.
+the invalid ones, then regenerates `report_GS_TS.txt`. A TS conformer is kept
+only if:
+
+- it has an imaginary frequency below −20 cm⁻¹, and at most `--max-imag` of them
+  (higher-order saddle points are excluded);
+- along that mode the j–k dihedral changes by more than `--torsional-threshold`;
+- j–k is the bond that twists most along the mode (otherwise the mode belongs to
+  another rotor, e.g. a methyl or a PPh₂; disable with `--no-dominance`);
+- its i–j–k–l dihedral is farther than the hybridization threshold (or
+  `--gs-threshold`) from the idealized GS references, and farther than
+  `--dgs-min` from the dihedral of every computed GS conformer (`step_*_GS/`):
+  otherwise the TS optimization fell back onto a minimum.
+
+`rot8` applies the same check at the end of the rotation loop. To reproduce the
+behaviour before these criteria: `--no-dominance --max-imag 0 --dgs-min 0`.
 
 ### Positional arguments
 
@@ -111,6 +128,9 @@ to a GS reference, then regenerates `report_GS_TS.txt`.
 | `-d I J K L` | *(required)* | Dihedral atom indices (0-based) |
 | `--gs-threshold` | *per hybridization* | Single override for the GS-proximity threshold [°] |
 | `--torsional-threshold` | `3.0` | Minimum dihedral change for a mode to count as torsional [°] |
+| `--no-dominance` | `False` | Keep TS whose imaginary mode twists another bond more than j–k |
+| `--max-imag` | `1` | Max imaginary frequencies below −20 cm⁻¹ (`0` disables) |
+| `--dgs-min` | `10` | Min distance from every computed GS dihedral [°] (`0` disables) |
 | `-o` `--output` | *stdout* | Write console output to a file |
 | `-T` `--temperature` | `298.15` | Temperature for Boltzmann weighting [K] |
 | `--step` | *(last)* | Protocol step index to use for energies |

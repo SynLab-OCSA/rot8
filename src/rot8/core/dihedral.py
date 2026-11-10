@@ -152,6 +152,23 @@ def _get_neighbors(atoms: Atoms, idx: int) -> List[int]:
             and np.linalg.norm(pos[idx] - pos[i]) < cutoffs[idx] + cutoffs[i]]
 
 
+def neighbor_lists(atoms: Atoms) -> List[List[int]]:
+    """Return the bonded neighbors of every atom (same rule as :func:`_get_neighbors`).
+
+    Args:
+        atoms: ASE Atoms object.
+
+    Returns:
+        One list of neighbor indices per atom.
+    """
+    cut = np.array(natural_cutoffs(atoms, mult=1.15))
+    pos = atoms.positions
+    dist = np.linalg.norm(pos[:, None, :] - pos[None, :, :], axis=-1)
+    bonded = dist < cut[:, None] + cut[None, :]
+    np.fill_diagonal(bonded, False)
+    return [[int(n) for n in np.where(row)[0]] for row in bonded]
+
+
 def _count_neighbors(atoms: Atoms, idx: int) -> int:
     """Count the number of bonded neighbors for an atom.
 

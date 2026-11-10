@@ -33,6 +33,8 @@ def parse_arguments() -> argparse.Namespace:
                             help="Skip DyNEB optimization; use image scan only and pick max-energy and last geometry")
     geom_group.add_argument("--torsional-threshold", type=float, default=None,
                             help="Min dihedral change to consider mode torsional (degrees, default 3.0)")
+    from rot8.analysis.ts_cli import add_ts_check_arguments
+    add_ts_check_arguments(geom_group)
 
     system_group = parser.add_argument_group('Chemical System Settings')
     system_group.add_argument("--charge", type=int, default=0, help="Molecular charge (default: %(default)s)")

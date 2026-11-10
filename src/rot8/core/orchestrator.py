@@ -2,7 +2,7 @@ import argparse
 import glob
 import os
 import sys
-from typing import List
+from typing import List, Tuple
 
 from ase.io import read
 
@@ -10,7 +10,8 @@ from rot8.core.utils import _concatenate_xyz, _extract_energies, _protocol_ml_po
 from rot8.runners import EnAnRunner, Rot8Runner
 from rot8.logger import create_logger
 from rot8.analysis.report import ReportGenerator
-from rot8.analysis.ts_checker import TSChecker
+from rot8.analysis.ts_checker import TSChecker, collect_gs_dihedrals
+from rot8.analysis.ts_cli import ts_check_kwargs
 from rot8.analysis.timing import parse_rot8_out, format_detailed_table
 
 
@@ -66,6 +67,7 @@ class Orchestrator:
         gs_ensembles: List[str] = []
         ts_ensembles: List[str] = []
         ts_energies: List[float] = []
+        ts_steps: List[Tuple[int, str]] = []
 
         atoms_list = read(self.initial_ensemble, index=':')
         if not isinstance(atoms_list, list):
@@ -131,21 +133,9 @@ class Orchestrator:
                 self.enan_runner.optimize(ts_ensemble, self.protocol, ts_dir, mode="ts")
                 self.logger.enan_ts_done()
 
-            # TS Check — verify imaginary modes are torsional
-            TSChecker(os.path.abspath(ts_dir), self.dihedral, logger=self.logger,
-                      torsional_threshold=self.args.torsional_threshold).run()
-
-            ts_good_xyz = os.path.join(os.path.abspath(ts_dir), "good_TS.xyz")
-            if os.path.isfile(ts_good_xyz):
-                ts_ens_energies = _extract_energies(ts_good_xyz, f"TS_{step:03d}")
-                if ts_ens_energies:
-                    ts_energies.extend(ts_ens_energies)
-                    self.logger.info(f"    {self.logger.ARROW} TS energies: min {min(ts_ens_energies):.6f} Eh, "
-                                     f"collected {len(ts_ens_energies)} conformers")
-                all_ensembles.append(ts_good_xyz)
-                ts_ensembles.append(ts_good_xyz)
-            else:
-                self.logger.warn(f"    {self.logger.ARROW} No valid TS found for step {step:03d}, skipping")
+            # TS check runs after the loop: it needs every GS (including this step's
+            # product) and does not affect propagation, which starts from prod_ensemble.
+            ts_steps.append((step, os.path.abspath(ts_dir)))
 
             # Product Optimization (skip last step — same as initial GS)
             if step < n_steps:
@@ -159,6 +149,24 @@ class Orchestrator:
                 all_ensembles.append(gs_ensemble)
                 gs_ensembles.append(gs_ensemble)
                 self.logger.enan_prod_done()
+
+        # TS Check — imaginary mode must be the j-k torsion, away from every computed GS
+        gs_dihedrals = collect_gs_dihedrals(os.getcwd(), self.dihedral)
+        for step, ts_dir in ts_steps:
+            TSChecker(ts_dir, self.dihedral, logger=self.logger, gs_dihedrals=gs_dihedrals,
+                      **ts_check_kwargs(self.args)).run()
+
+            ts_good_xyz = os.path.join(ts_dir, "good_TS.xyz")
+            if os.path.isfile(ts_good_xyz):
+                ts_ens_energies = _extract_energies(ts_good_xyz, f"TS_{step:03d}")
+                if ts_ens_energies:
+                    ts_energies.extend(ts_ens_energies)
+                    self.logger.info(f"    {self.logger.ARROW} TS energies: min {min(ts_ens_energies):.6f} Eh, "
+                                     f"collected {len(ts_ens_energies)} conformers")
+                all_ensembles.append(ts_good_xyz)
+                ts_ensembles.append(ts_good_xyz)
+            else:
+                self.logger.warn(f"    {self.logger.ARROW} No valid TS found for step {step:03d}, skipping")
 
         # Final PCA (skip if ≤2 conformers — PCA is meaningless)
         n_total = sum(1 for xyz in all_ensembles for line in open(xyz) if line.strip().isdigit())

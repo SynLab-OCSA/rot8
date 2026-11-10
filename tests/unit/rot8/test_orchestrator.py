@@ -25,6 +25,10 @@ def mock_args():
     args.disable_color = False
     args.exclude_H = True
     args.output = "output.out"
+    args.torsional_threshold = None
+    args.require_dominant = True
+    args.max_imag = 1
+    args.dgs_min = 10.0
     return args
 
 

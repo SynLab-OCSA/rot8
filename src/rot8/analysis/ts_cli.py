@@ -14,8 +14,31 @@ from rot8.analysis.report import (
     _parse_checkpoint, ReportGenerator,
 )
 from rot8.analysis.freq_projection import reproject_checkpoint
-from rot8.analysis.ts_checker import TSChecker
+from rot8.analysis.ts_checker import TSChecker, collect_gs_dihedrals
 from rot8.analysis.ts_movie import process_ts_dir
+
+
+def add_ts_check_arguments(parser: argparse._ActionsContainer) -> None:
+    """TS-check criteria shared by ``rot8`` and ``rot8_tscheck``."""
+    parser.add_argument("--no-dominance", action="store_false", dest="require_dominant",
+                        help="Keep TS whose imaginary mode twists another bond more than j-k "
+                             "(default: such TS are excluded)")
+    parser.add_argument("--max-imag", type=int, default=TSChecker.MAX_IMAG,
+                        help="Max imaginary frequencies below -20 cm⁻¹ for a TS "
+                             f"(default: {TSChecker.MAX_IMAG}; 0 disables the check)")
+    parser.add_argument("--dgs-min", type=float, default=TSChecker.DGS_MIN,
+                        help="Exclude TS whose dihedral is within this many degrees of a computed "
+                             f"GS conformer (default: {TSChecker.DGS_MIN:g}; 0 disables the check)")
+
+
+def ts_check_kwargs(args: argparse.Namespace) -> dict:
+    """TSChecker keyword arguments from parsed options (defaults when absent)."""
+    return {
+        "torsional_threshold": getattr(args, "torsional_threshold", None),
+        "require_dominant": getattr(args, "require_dominant", True),
+        "max_imag": getattr(args, "max_imag", TSChecker.MAX_IMAG),
+        "dgs_min": getattr(args, "dgs_min", TSChecker.DGS_MIN),
+    }
 
 
 def main() -> None:
@@ -30,6 +53,7 @@ def main() -> None:
                     help="Override hybridization thresholds with a single value (degrees)")
     ap.add_argument("--torsional-threshold", type=float, default=None,
                     help="Min dihedral change to consider mode torsional (degrees, default 3.0)")
+    add_ts_check_arguments(ap)
     ap.add_argument("-o", "--output", type=str, default=None,
                     help="Write output to file instead of stdout")
 
@@ -91,6 +115,7 @@ def _run(args: argparse.Namespace) -> None:
         sys.exit(1)
 
     _reproject_legacy_frequencies(workdir, args)
+    gs_dihedrals = collect_gs_dihedrals(workdir, dihedral)
 
     total_good = 0
     total_bad = 0
@@ -103,7 +128,7 @@ def _run(args: argparse.Namespace) -> None:
         n_total = sum(1 for conf in raw.values() if conf.get("active", True))
 
         checker = TSChecker(ts_dir, dihedral, gs_threshold=args.gs_threshold,
-                           torsional_threshold=args.torsional_threshold)
+                            gs_dihedrals=gs_dihedrals, **ts_check_kwargs(args))
         good, bad = checker.run()
         total_good += len(good)
         total_bad += len(bad)
