@@ -142,7 +142,7 @@ class TestBuildFrozenProtocol:
         )
         with open(result) as f:
             data = json.load(f)
-        assert data["0"]["constrains"] == [[5, 6, 7, 8]]
+        assert data["0"]["constraints"] == [[5, 6, 7, 8]]
 
     def test_atom_fix_type(self, tmp_path):
         protocol_file = tmp_path / "simple.json"
@@ -154,9 +154,9 @@ class TestBuildFrozenProtocol:
         )
         with open(result) as f:
             data = json.load(f)
-        assert data["0"]["constrains"] == [[5], [6], [7], [8]]
+        assert data["0"]["constraints"] == [[5], [6], [7], [8]]
 
-    def test_atom_fix_ts_step_no_constrains(self, tmp_path):
+    def test_atom_fix_ts_step_no_constraints(self, tmp_path):
         protocol_file = tmp_path / "simple.json"
         protocol_file.write_text(json.dumps({
             "0": {"opt": True}
@@ -166,43 +166,43 @@ class TestBuildFrozenProtocol:
         )
         with open(result) as f:
             data = json.load(f)
-        assert "constrains" not in data["1"]
+        assert "constraints" not in data["1"]
 
-    def test_appends_to_existing_constrains_dihedral(self, tmp_path):
+    def test_appends_to_existing_constraints_dihedral(self, tmp_path):
         protocol_file = tmp_path / "existing.json"
         protocol_file.write_text(json.dumps({
-            "0": {"opt": True, "constrains": [[0, 1, 2, 3]]}
+            "0": {"opt": True, "constraints": [[0, 1, 2, 3]]}
         }))
         result = EnAnRunner._build_frozen_protocol(
             str(protocol_file), str(tmp_path), [4, 5, 6, 7], fix_type="dihedral"
         )
         with open(result) as f:
             data = json.load(f)
-        assert data["0"]["constrains"] == [[0, 1, 2, 3], [4, 5, 6, 7]]
+        assert data["0"]["constraints"] == [[0, 1, 2, 3], [4, 5, 6, 7]]
 
-    def test_appends_to_existing_constrains_atom(self, tmp_path):
+    def test_appends_to_existing_constraints_atom(self, tmp_path):
         protocol_file = tmp_path / "existing.json"
         protocol_file.write_text(json.dumps({
-            "0": {"opt": True, "constrains": [[0, 1, 2, 3]]}
+            "0": {"opt": True, "constraints": [[0, 1, 2, 3]]}
         }))
         result = EnAnRunner._build_frozen_protocol(
             str(protocol_file), str(tmp_path), [4, 5, 6, 7], fix_type="atom"
         )
         with open(result) as f:
             data = json.load(f)
-        assert data["0"]["constrains"] == [[0, 1, 2, 3], [4], [5], [6], [7]]
+        assert data["0"]["constraints"] == [[0, 1, 2, 3], [4], [5], [6], [7]]
 
-    def test_ts_step_keeps_original_constrains(self, tmp_path):
+    def test_ts_step_keeps_original_constraints(self, tmp_path):
         protocol_file = tmp_path / "existing.json"
         protocol_file.write_text(json.dumps({
-            "0": {"opt": True, "constrains": [[8, 9, 10, 11]]}
+            "0": {"opt": True, "constraints": [[8, 9, 10, 11]]}
         }))
         result = EnAnRunner._build_frozen_protocol(
             str(protocol_file), str(tmp_path), [0, 1, 2, 3], fix_type="dihedral"
         )
         with open(result) as f:
             data = json.load(f)
-        assert data["1"]["constrains"] == [[8, 9, 10, 11]]
+        assert data["1"]["constraints"] == [[8, 9, 10, 11]]
 
     def test_single_opt_step(self, tmp_path):
         protocol_file = tmp_path / "simple.json"
@@ -232,7 +232,7 @@ class TestBuildFrozenProtocol:
         assert constrained["freq"] is True
         assert constrained["loc_freq"] == [[7, 6, 1, 0]]
         assert "ts" not in constrained
-        assert constrained["constrains"] == [dihedral]
+        assert constrained["constraints"] == [dihedral]
         assert constrained["fmax"] == pytest.approx(0.0625)
 
         ts_step = data["1"]
@@ -242,7 +242,7 @@ class TestBuildFrozenProtocol:
         assert ts_step["freq"] is True
         assert ts_step["loc_freq"] == [[7, 6, 1, 0]]
         assert ts_step["ts"] is True
-        assert "constrains" not in ts_step
+        assert "constraints" not in ts_step
         assert "fmax" not in ts_step
 
     def test_fmax_from_protocol(self, tmp_path):
@@ -278,12 +278,12 @@ class TestBuildFrozenProtocol:
         for step in data.values():
             if isinstance(step, dict) and step.get("opt"):
                 has_ts = step.get("ts") is True
-                has_constraint = "constrains" in step
+                has_constraint = "constraints" in step
                 assert has_ts != has_constraint, (
-                    f"Step must have either ts or constrains, not both or neither: {step}"
+                    f"Step must have either ts or constraints, not both or neither: {step}"
                 )
                 if has_constraint:
-                    assert step["constrains"] == [dihedral]
+                    assert step["constraints"] == [dihedral]
 
     def test_opt_then_non_opt(self, tmp_path):
         protocol_file = tmp_path / "mixed.json"
@@ -311,12 +311,12 @@ class TestBuildFrozenProtocol:
         assert list(data.keys()) == ["0", "1", "2"]
 
         constrained = data["0"]
-        assert constrained["constrains"] == [dihedral]
+        assert constrained["constraints"] == [dihedral]
         assert "ts" not in constrained
 
         ts_step = data["1"]
         assert ts_step["ts"] is True
-        assert "constrains" not in ts_step
+        assert "constraints" not in ts_step
 
         non_opt = data["2"]
         assert non_opt == {"calculator": "aimnet", "functional": "ABC"}
@@ -355,13 +355,13 @@ class TestBuildFrozenProtocol:
 
         constrained = data["1"]
         assert constrained["opt"] is True
-        assert constrained["constrains"] == [dihedral]
+        assert constrained["constraints"] == [dihedral]
         assert "ts" not in constrained
 
         ts_step = data["2"]
         assert ts_step["opt"] is True
         assert ts_step["ts"] is True
-        assert "constrains" not in ts_step
+        assert "constraints" not in ts_step
 
         non_opt_2 = data["3"]
         assert non_opt_2 == {"calculator": "aimnet", "functional": "ABC"}

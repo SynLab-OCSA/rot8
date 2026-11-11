@@ -49,7 +49,7 @@ class TestGetTopologyConstraints:
             assert isinstance(c, list)
             assert len(c) == 1
 
-    def test_constrains_dihedral_atoms(self, ethanol_atoms):
+    def test_constraints_dihedral_atoms(self, ethanol_atoms):
         constraints = get_topology_constraints(ethanol_atoms, 0, 1)
         flat = [c[0] for c in constraints]
         assert 0 in flat

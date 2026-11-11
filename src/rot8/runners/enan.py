@@ -69,14 +69,14 @@ class EnAnRunner:
         protocol = EnAnRunner._load_protocol(protocol_path)
         new_protocol = {}
         idx = 0
-        freeze_constrains = [[i] for i in dihedral] if fix_type == "atom" else [dihedral]
+        freeze_constraints = [[i] for i in dihedral] if fix_type == "atom" else [dihedral]
         for step in protocol.values():
             if EnAnRunner._is_opt_step(step):
                 orig_fmax = step.get("fmax", 0.05)
                 constrained = dict(step)
                 constrained.pop("ts", None)
-                existing = constrained.get("constrains", [])
-                constrained["constrains"] = existing + freeze_constrains
+                existing = constrained.get("constraints", [])
+                constrained["constraints"] = existing + freeze_constraints
                 constrained["fmax"] = orig_fmax * 1.25
                 new_protocol[str(idx)] = constrained
                 idx += 1

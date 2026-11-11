@@ -135,7 +135,7 @@ def _step_types_from_ts_dir(ts_dir: str) -> Optional[List[bool]]:
         i = 0
         while i < len(keys):
             step = protocol[keys[i]]
-            if isinstance(step, dict) and "constrains" in step:
+            if isinstance(step, dict) and "constraints" in step:
                 types.append(True)
                 i += 2
             else:

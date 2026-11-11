@@ -59,7 +59,7 @@ ascending order. The only required key per step is `functional`.
 
 | Key          | Type   | Default | Description                                     |
 |--------------|--------|---------|-------------------------------------------------|
-| `constrains` | `list` | `[]`    | Geometric constraints (2/3/4 atoms per entry). **Note the deliberate misspelling** |
+| `constraints` | `list` | `[]`    | Geometric constraints (2/3/4 atoms per entry). **Note the deliberate misspelling** |
 
 ### TS analysis
 
@@ -110,7 +110,7 @@ creates `protocol_frozen.json`. Each original optimization step is expanded
 into two steps:
 
 1. **Constrained step**: retains the original settings but adds the dihedral
-   constraint (`"constrains": [[i, j, k, l]]`) and increases `fmax` by 125%
+   constraint (`"constraints": [[i, j, k, l]]`) and increases `fmax` by 125%
    (default 0.05 → 0.0625).
 2. **TS step**: identical to the original step with `"ts": true` and the
    original `fmax`.
@@ -120,7 +120,7 @@ into two steps:
     "0": {
         "functional": "r2SCAN-3c",
         "opt": true,
-        "constrains": [[1, 2, 3, 4]],
+        "constraints": [[1, 2, 3, 4]],
         "fmax": 0.0625,
         "comment": "Constrained (frozen dihedral)"
     },

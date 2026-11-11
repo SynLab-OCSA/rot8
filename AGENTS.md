@@ -33,11 +33,11 @@ Both installable as `pip install -e .` (setuptools, `pyproject.toml`).
 
 Single `--protocol` file drives all phases. Never modified; ephemeral copies per step directory:
 - `mode="ts"` — injects `"ts": true`, `"no_prune": true` into every opt step
-- `mode="frozen"` — each opt step → constrained (constrains `[i,j,k,l]`, `fmax` × 1.25) then TS step
+- `mode="frozen"` — each opt step → constrained (constraints `[i,j,k,l]`, `fmax` × 1.25) then TS step
 - `mode="min"` — used as-is
 
 `--freeze` uses frozen protocol. `--fix {atom,dihedral}` controls constraint type (default: `dihedral`).
-`"constrains"` is a deliberate misspelling and must match exactly in protocol JSON.
+`"constraints"` is a deliberate misspelling and must match exactly in protocol JSON.
 
 Calculator engines: `aimnet`, `tblite`, `uma` via `CalculatorFactory`. Models in `~/.rot8/models/<engine>/` or `$ROT8_MODELS_DIR/<engine>/`. If `--engine`/`--method` omitted, values read from step 0 of protocol file.
 

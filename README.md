@@ -70,7 +70,7 @@ QM programs (ORCA, Gaussian, NWChem) are supported through the [ensemble-analyze
 
 ### 1. Define a protocol file
 
-Create `protocol.json` to specify the computational workflow. Steps are keyed by **string-integers** (`"0"`, `"1"`, …) and executed in ascending order. The only required key per step is `functional`. This single file drives all phases — the orchestrator injects `ts`, `constrains`, and `fmax` modifications as needed.
+Create `protocol.json` to specify the computational workflow. Steps are keyed by **string-integers** (`"0"`, `"1"`, …) and executed in ascending order. The only required key per step is `functional`. This single file drives all phases — the orchestrator injects `ts`, `constraints`, and `fmax` modifications as needed.
 
 ```json
 {
@@ -103,7 +103,7 @@ For ML calculators, use the `calculator` key and engine-specific `functional`:
 }
 ```
 
-> **Note**: When the orchestrator injects constraints, the protocol key is `"constrains"` (deliberate misspelling, consistent throughout the codebase).
+> **Note**: When the orchestrator injects constraints, the protocol key is `"constraints"` (deliberate misspelling, consistent throughout the codebase).
 
 ### 2. Basic rot8 run
 
@@ -232,7 +232,7 @@ The protocol JSON controls the ensemble-analyzer pipeline. Steps are keyed by **
 | `thrGMAX` | `float` | *default* | Maximum energy window [kcal/mol] |
 | `no_prune` | `bool` | `false` | Disable all pruning for this step |
 | **Constraints** ||||
-| `constrains` | `list` | `[]` | Geometric constraints (2/3/4 atoms per entry). **Deliberate misspelling** |
+| `constraints` | `list` | `[]` | Geometric constraints (2/3/4 atoms per entry). **Deliberate misspelling** |
 | **TS Analysis** ||||
 | `loc_freq` | `list[list]` | `null` | Atom groups for imaginary mode localization |
 | `auto_displace` | `bool` | `false` | Auto-displace + re-opt along imaginary mode |
