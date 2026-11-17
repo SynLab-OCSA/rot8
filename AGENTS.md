@@ -46,6 +46,7 @@ Calculator engines: `aimnet`, `tblite`, `uma` via `CalculatorFactory`. Models in
 - Two-phase DyNEB on a **single LBFGS**: Phase 1 (`climb=False`, `fmax=0.50`), Phase 2 (`climb=True` activated in-place, `fmax=0.15`)
 - `--extend` adds one image between each original NEB image
 - `threadpool_limits` (threadpoolctl): one worker per conformer, set per-job
+- `--path-method {scan,neb,gsm}` (default `neb`; replaces `--no-neb` → `scan`). `gsm` = pyGSM SE-GSM driving the dihedral (`_run_gsm` in `rotobond/core/workflow.py`), optional dep: fork `SynLab-OCSA/pyGSM` as git submodule `pygsm/` (clone with `--recurse-submodules`, or `git submodule update --init`), install `pip install --no-deps -e pygsm` (its pyproject pulls `xtb`/`sphinx`; deps actually needed: `networkx six`). Fork branch `numpy2` makes pyGSM work on NumPy ≥ 2 (upstream master does not: `tostring`, 1×1-array → scalar). Drives all a-j-k-m torsions together (rigid rotation). Log in `conf_*/gsm.log`
 
 ## ensemble-analyzer integration
 

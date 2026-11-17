@@ -110,6 +110,13 @@ def parse_arguments() -> argparse.Namespace:
         help="Extend the path adding one image between each original image (default: %(default)s)"
     )
 
+    reaction_group.add_argument(
+        "--path-method",
+        choices=["scan", "neb", "gsm"],
+        default="neb",
+        help="Path finder: scan only, scan + DyNEB, or pyGSM SE-GSM (default: %(default)s)"
+    )
+
     system_group = parser.add_argument_group("Chemical System Settings")
 
     system_group.add_argument(

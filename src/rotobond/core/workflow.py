@@ -73,13 +73,10 @@ class Rot8Workflow:
             1. Topology analysis — identifies dihedral cluster constraints
                and the moving fragment.
             2. Reactant optimization — pre-optimizes the input geometry.
-            3. NEB path generation and optimization — creates initial images
-               via Rodrigues rotation, runs two-phase DyNEB (unless
-               ``no_neb=True``), and extracts the transition state.
-
-        When ``no_neb=True``, the DyNEB is skipped; the max-energy image from
-        the pre-NEB scan is used as the TS candidate and the last image as
-        the product.
+            3. Path search, chosen by ``settings.path_method``:
+               ``neb``  — Rodrigues scan + two-phase DyNEB, TS = climbing image;
+               ``scan`` — Rodrigues scan only, TS = max-energy image, product = last image;
+               ``gsm``  — pyGSM SE-GSM driving the dihedral (no scan).
 
         Returns:
             Tuple of (ts_geometry, ts_energy, product_geometry).
@@ -109,6 +106,15 @@ class Rot8Workflow:
             reactant = self.opt_manager.run_optimization(self.atoms, "Reactant")
             self._save("reactant_opt.xyz", reactant)
 
+        if self.settings.path_method == "gsm":
+            with self.logger.track_workflow_step("SE-GSM PATH SEARCH", step_num=3):
+                ts_geom, prod = _run_gsm(reactant, self.settings.dihedral_indices, self.settings.angle, self.work_dir)
+                energy = float(ts_geom.get_potential_energy())
+                self._save("ts_opt.xyz", ts_geom)
+                self._save("product_opt.xyz", prod)
+            self.logger.workflow_step("WORKFLOW COMPLETED")
+            return convert_to_single_point(ts_geom), energy, convert_to_single_point(prod)
+
         with self.logger.track_workflow_step(f"NEB OPTIMIZATION ({self.settings.n_images} IMAGES)", step_num=3):
             images = self.neb_manager.create_optimized_neb_images(
                 opt_manager=self.opt_manager,
@@ -122,7 +128,7 @@ class Rot8Workflow:
 
             self._save("initial_path.xyz", images)
 
-            if self.settings.no_neb:
+            if self.settings.path_method == "scan":
                 energies = np.array([img.get_potential_energy() for img in images])
                 ts_idx = int(np.argmax(energies[1:-1])) + 1 if len(images) > 2 else len(images) - 1
                 ts_geom = images[ts_idx]
@@ -150,3 +156,72 @@ class Rot8Workflow:
         prod = convert_to_single_point(images[-1])
 
         return ts_geom, energy, prod
+
+
+def _run_gsm(reactant: Atoms, dihedral: List[int], angle: float, work_dir: Path) -> Tuple[Atoms, Atoms]:
+    """Drive the dihedral with pyGSM SE-GSM; returns (TS node, last node), both with the calculator attached.
+
+    pyGSM is an optional dependency (the SynLab-OCSA fork in the ``pygsm/`` submodule, NumPy 2 ready),
+    imported here only. Its output goes to ``work_dir/gsm.log`` and its ``scratch/`` dir is created
+    inside ``work_dir``.
+    """
+    import contextlib
+
+    from pyGSM.coordinate_systems import (
+        DelocalizedInternalCoordinates, Dihedral, PrimitiveInternalCoordinates, Topology,
+    )
+    from pyGSM.growing_string_methods import SE_GSM
+    from pyGSM.level_of_theories.ase import ASELoT
+    from pyGSM.molecule import Molecule
+    from pyGSM.optimizers import eigenvector_follow
+    from pyGSM.potential_energy_surfaces import PES
+    from pyGSM.utilities import elements
+
+    i, j, k, _ = dihedral
+    # ponytail: pyGSM wraps the torsion difference into [-180, 180]; stopping 5 deg short fixes the
+    # rotation direction for 180 deg steps. SE-GSM stops past the TS anyway and relaxes the last node.
+    shift = np.sign(angle) * (abs(angle) - 5.0)
+
+    symbols = reactant.get_chemical_symbols()
+    xyz = reactant.positions.copy()
+    geom = [[s, *p] for s, p in zip(symbols, xyz)]
+    table = elements.ElementData()
+    gsm_atoms = [table.from_symbol(s) for s in symbols]
+
+    with contextlib.chdir(work_dir), open("gsm.log", "w") as log, contextlib.redirect_stdout(log):
+        top = Topology.build_topology(xyz, gsm_atoms)
+        # Drive every a-j-k-m (a bonded to j, m bonded to k) by the same amount = rigid rotation about j-k.
+        # Driving only i-j-k-l moves i and l alone and drags the fragments through high-energy distortions.
+        driving = [
+            ("TORSION", a + 1, j + 1, k + 1, m + 1, (reactant.get_dihedral(a, j, k, m) + shift + 180.0) % 360.0 - 180.0)
+            for a in sorted(top.neighbors(j)) if a != k
+            for m in sorted(top.neighbors(k)) if m != j
+        ]
+        lot = ASELoT.from_options(reactant.calc, geom=geom, states=[(1, 0)], gradient_states=[(1, 0)])
+        pes = PES.from_options(lot=lot, ad_idx=0, multiplicity=1)
+        prims = PrimitiveInternalCoordinates.from_options(xyz=xyz, atoms=gsm_atoms, addtr=True, topology=top)
+        prims.newMakePrimitives(xyz)
+        for _, a, b, c, d, _ in driving:
+            dih = Dihedral(a - 1, b - 1, c - 1, d - 1) if a < d else Dihedral(d - 1, c - 1, b - 1, a - 1)
+            if dih not in prims.Internals:
+                prims.append_prim_to_block(dih)
+        coords = DelocalizedInternalCoordinates.from_options(xyz=xyz, atoms=gsm_atoms, addtr=True, primitives=prims)
+        mol = Molecule.from_options(geom=geom, PES=pes, coord_obj=coords, Form_Hessian=True)
+        gsm = SE_GSM.from_options(
+            reactant=mol,
+            nnodes=20,
+            optimizer=eigenvector_follow.from_options(Linesearch="NoLineSearch", update_hess_in_bg=True),
+            driving_coords=driving,
+            DQMAG_MAX=0.5,
+            ID=0,
+        )
+        gsm.go_gsm(max_iters=50, opt_steps=20, rtype=2)
+
+    if gsm.end_early:
+        raise RuntimeError(f"SE-GSM found no TS (highest node is the last one), see {Path(work_dir) / 'gsm.log'}")
+
+    ts, prod = reactant.copy(), reactant.copy()
+    ts.positions = gsm.nodes[gsm.TSnode].xyz
+    prod.positions = gsm.nodes[gsm.nnodes - 1].xyz
+    ts.calc = prod.calc = reactant.calc
+    return ts, prod

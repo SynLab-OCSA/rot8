@@ -40,7 +40,7 @@ class WorkflowSettings:
     solvent: Optional[str] = None
     engine: str = "aimnet"
     extend: bool = False
-    no_neb: bool = False
+    path_method: str = "neb"  # "scan" | "neb" | "gsm"
 
     @classmethod
     def from_args(cls, args: argparse.Namespace) -> 'WorkflowSettings':

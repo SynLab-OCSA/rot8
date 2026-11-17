@@ -122,3 +122,26 @@ class TestRot8Workflow:
 
         with pytest.raises(RuntimeError, match="Rot8 NEB Path failed."):
             workflow.run()
+
+    @patch("rotobond.core.workflow.convert_to_single_point", side_effect=lambda x: x)
+    @patch("rotobond.core.workflow.get_ase_calculator")
+    @patch("rotobond.core.workflow.OptimizationManager")
+    @patch("rotobond.core.workflow.NEBManager")
+    @patch("rotobond.core.workflow._run_gsm")
+    def test_run_gsm_skips_scan(
+        self, mock_run_gsm, mock_neb_mgr_cls, mock_opt_mgr_cls, mock_get_calc, mock_convert,
+        mock_logger, h2o_atoms, settings, tmp_path,
+    ):
+        mock_opt_mgr_cls.return_value.run_optimization.side_effect = lambda *args, **kw: args[0]
+        ts, prod = h2o_atoms.copy(), h2o_atoms.copy()
+        ts.calc = MagicMock(get_potential_energy=MagicMock(return_value=-42.0))
+        mock_run_gsm.return_value = (ts, prod)
+        settings.path_method = "gsm"
+        h2o_atoms.calc = MagicMock()
+
+        _, energy, _ = Rot8Workflow(h2o_atoms, settings, mock_logger, work_dir=str(tmp_path)).run()
+
+        assert energy == -42.0
+        mock_run_gsm.assert_called_once()
+        mock_neb_mgr_cls.return_value.create_optimized_neb_images.assert_not_called()
+        assert (tmp_path / "ts_opt.xyz").exists() and (tmp_path / "product_opt.xyz").exists()

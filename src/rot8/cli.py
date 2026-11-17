@@ -29,8 +29,8 @@ def parse_arguments() -> argparse.Namespace:
     geom_group.add_argument("-d", "--dihedral", type=int, nargs=4, required=True, metavar=('i', 'j', 'k', 'l'), help="Dihedral atoms (0-th based. E.g. 1 2 3 4)")
     geom_group.add_argument("-im", "--images", type=int, default=6, dest="n_images", help="Number of intermediate NEB images for Rot8 (default: %(default)s)")
     geom_group.add_argument("-extend", "--extend", action="store_true", help="Extend the path adding one image between each original image in Rot8")
-    geom_group.add_argument("--no-neb", action="store_true", dest="no_neb", default=False,
-                            help="Skip DyNEB optimization; use image scan only and pick max-energy and last geometry")
+    geom_group.add_argument("--path-method", choices=["scan", "neb", "gsm"], default="neb",
+                            help="Path finder: scan only (max-energy image), scan + DyNEB, or pyGSM SE-GSM (default: %(default)s)")
     geom_group.add_argument("--torsional-threshold", type=float, default=None,
                             help="Min dihedral change to consider mode torsional (degrees, default 3.0)")
     from rot8.analysis.ts_cli import add_ts_check_arguments

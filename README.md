@@ -35,9 +35,10 @@
 
 ### From source
 ```bash
-git clone https://github.com/andre-cloud/ROT8.git
+git clone --recurse-submodules https://github.com/andre-cloud/ROT8.git
 cd ROT8
 pip install -e .
+pip install --no-deps -e pygsm   # optional, only for --path-method gsm (pyGSM fork, git submodule)
 ```
 
 ### Dependencies
@@ -332,7 +333,7 @@ workdir/
 ### Development Workflow
 ```bash
 # Fork and clone
-git clone https://github.com/andre-cloud/ROT8.git
+git clone --recurse-submodules https://github.com/andre-cloud/ROT8.git
 cd ROT8
 
 # Install in editable mode

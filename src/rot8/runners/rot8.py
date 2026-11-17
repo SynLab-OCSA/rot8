@@ -105,11 +105,9 @@ class Rot8Runner:
                      f"{plan.n_corrected} to correct")
 
     def rotate(self, ensemble: str, dihedral: list, angle: float, output_dir: str) -> tuple[str, str]:
-        """Run a rotobond rotational barrier scan (with or without DyNEB).
+        """Run a rotobond rotational barrier search.
 
-        The ``--no-neb`` flag is passed through to ``Rot8Workflow``, which
-        skips the collective DyNEB and extracts the max-energy image and the
-        last image from the individually-optimised scan.
+        ``--path-method`` (scan | neb | gsm) is passed through to ``Rot8Workflow``.
 
         Args:
             ensemble (str): Path to the input ensemble XYZ file.

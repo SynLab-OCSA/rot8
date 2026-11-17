@@ -1,0 +1,4 @@
+[submodule "pygsm"]
+	path = pygsm
+	url = https://github.com/SynLab-OCSA/pyGSM.git
+	ignore = dirty

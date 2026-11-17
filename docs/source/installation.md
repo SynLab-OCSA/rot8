@@ -9,9 +9,10 @@
 ## From source
 
 ```bash
-git clone https://github.com/andre-cloud/rot8.git
+git clone --recurse-submodules https://github.com/andre-cloud/rot8.git
 cd rot8
 pip install -e .
+pip install --no-deps -e pygsm   # optional, only for --path-method gsm (pyGSM fork, git submodule)
 ```
 
 ## Dependencies
