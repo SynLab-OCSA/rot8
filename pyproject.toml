@@ -10,8 +10,7 @@ requires-python = ">=3.11"
 dependencies = [
     "ase",
     "numpy",
-    "scipy", 
-    "e3nn==0.4.4",
+    "scipy",
     "aimnet",
     "fairchem-core",
     "ensemble-analyzer>=1.1",
@@ -25,6 +24,11 @@ rot8_timing = "rot8.analysis.timing:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.uv]
+# mace-torch pins e3nn==0.4.4; MACE models run with e3nn>=0.5 (see
+# enan_calculators._mace), which UMA/FAIRChem need.
+override-dependencies = ["e3nn>=0.5"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
