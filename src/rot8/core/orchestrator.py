@@ -19,6 +19,11 @@ class Rot8Abort(RuntimeError):
     """Raised when the workflow cannot continue; already logged as critical."""
 
 
+def _flag_given(flag: str) -> bool:
+    """True if ``flag`` is on the command line, as ``--flag value`` or ``--flag=value``."""
+    return any(a == flag or a.startswith(flag + "=") for a in sys.argv[1:])
+
+
 class Orchestrator:
     """Orchestrator for the full rotational barrier search workflow.
 
@@ -45,16 +50,23 @@ class Orchestrator:
         self.freeze = args.freeze
         self.dihedral = args.dihedral
 
-        engine_explicit = any(flag in sys.argv for flag in ['--engine', '-e'])
-        method_explicit = any(flag in sys.argv for flag in ['--method', '-m'])
+        # rot8 has no short form for these: '-m' is --mult
+        engine_explicit = _flag_given('--engine')
+        method_explicit = _flag_given('--method')
 
-        proto_engine, proto_method = _protocol_ml_potential(self.protocol)
+        task_explicit = _flag_given('--task')
 
-        if not engine_explicit and not method_explicit and proto_engine and proto_method:
+        proto_engine, proto_method, proto_task = _protocol_ml_potential(self.protocol)
+
+        if not engine_explicit and not method_explicit and not task_explicit and proto_engine and proto_method:
             self.args.engine = proto_engine
             self.args.method = proto_method
-        elif (engine_explicit or method_explicit) and proto_engine and proto_method:
-            _warn_protocol_mismatch(proto_engine, proto_method, self.args.engine, self.args.method)
+            self.args.task = proto_task
+        elif (engine_explicit or method_explicit or task_explicit) and proto_engine and proto_method:
+            _warn_protocol_mismatch(
+                proto_engine, proto_method, self.args.engine, self.args.method,
+                proto_task, getattr(self.args, "task", None),
+            )
 
         self.enan_runner = EnAnRunner(args)
         self.rot8_runner = Rot8Runner(args)

@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-import argparse, os
+import argparse
 from dataclasses import dataclass
 from typing import List, Optional
-from pathlib import Path
+
+from enan_calculators import get_models_dir
 
 
 @dataclass
@@ -24,7 +25,9 @@ class WorkflowSettings:
         fmax_prerelax: Force convergence threshold for NEB pre-relaxation
             phase (eV/Ang).
         solvent: Solvent model identifier, or None for gas phase.
-        engine: Calculator engine name ("aimnet", "tblite", "uma").
+        engine: Calculator engine name ("aimnet", "tblite", "uma",
+            "fairchem", "mace").
+        task: FAIRChem/UMA task or MACE head, or None for the model default.
         extend: Whether to upsample the NEB path with additional
             interpolated images.
     """
@@ -39,6 +42,7 @@ class WorkflowSettings:
     fmax_prerelax: float = 0.50
     solvent: Optional[str] = None
     engine: str = "aimnet"
+    task: Optional[str] = None
     extend: bool = False
     path_method: str = "neb"  # "scan" | "neb" | "gsm"
 
@@ -60,58 +64,33 @@ class WorkflowSettings:
         return cls(**kwargs)
 
 
-def get_models_dir(calculator_name: str, create: bool = True) -> Path:
-    """Returns the path to the models directory for a given calculator.
-
-    Prioritizes the ROT8_MODELS_DIR environment variable for shared cluster
-    setups. Falls back to ~/.rot8/models/ for local installations.
-
-    Args:
-        calculator_name: Subdirectory name for the calculator engine.
-        create: Whether to create the directory if it does not exist.
-
-    Returns:
-        Path to the models directory.
-    """
-    env_path = os.getenv("ROT8_MODELS_DIR")
-
-    if env_path:
-        base_dir = Path(env_path)
-    else:
-        base_dir = Path.home() / ".rot8" / "models"
-
-    models_dir = base_dir / calculator_name
-
-    if create:
-        models_dir.mkdir(parents=True, exist_ok=True)
-
-    return models_dir
-
-
 def get_dynamic_methods() -> dict:
-    """Scans local directories to find available model weights.
+    """Scans the EnAn models directory to find available model weights.
 
-    Returns a dictionary mapping engine names to lists of available method
-    names found in the corresponding models directories.
+    The directory is the one ``enan_calculators`` loads from
+    (``$ENAN_MODELS_DIR``, ``$ROT8_MODELS_DIR`` or ``~/.ensemble_analyzer/models``).
+    ``uma`` and ``fairchem`` share the fairchem-core backend, so both list the
+    checkpoints found in either ``uma/`` or ``fairchem/``.
 
     Returns:
         Dict of engine -> list of method names.
     """
     methods = {"tblite": ["GFN1-xTB", "GFN2-xTB", "IPEA1-xTB"]}
 
-    aimnet_dir = get_models_dir("aimnet", create=False)
+    aimnet_dir = get_models_dir("aimnet")
     if aimnet_dir.exists():
         aimnet_models = [f.stem for f in aimnet_dir.glob("*.jpt")] + [f.name for f in aimnet_dir.glob("*.pt")]
-        methods["aimnet"] = list(set(aimnet_models)) if aimnet_models else ["<no models found>"]
+        methods["aimnet"] = sorted(set(aimnet_models)) or ["<no models found>"]
 
-    uma_dir = get_models_dir("uma", create=False)
-    if uma_dir.exists():
-        uma_models = [f.name for f in uma_dir.glob("*.pt")]
-        methods["uma"] = uma_models if uma_models else ["<no models found>"]
+    fairchem_dirs = [d for d in (get_models_dir("uma"), get_models_dir("fairchem")) if d.exists()]
+    if fairchem_dirs:
+        fairchem_models = sorted({f.name for d in fairchem_dirs for f in d.glob("*.pt")}) or ["<no models found>"]
+        methods["uma"] = fairchem_models
+        methods["fairchem"] = list(fairchem_models)
 
-    mace_dir = get_models_dir("mace", create=False)
+    mace_dir = get_models_dir("mace")
     if mace_dir.exists():
         mace_models = [f.name for f in list(mace_dir.glob("*.model")) + list(mace_dir.glob("*.pt"))]
-        methods["mace"] = mace_models if mace_models else ["<no models found>"]
+        methods["mace"] = mace_models or ["<no models found>"]
 
     return methods

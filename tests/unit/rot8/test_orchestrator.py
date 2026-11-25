@@ -123,3 +123,32 @@ class TestOrchestrator:
         call_args, _ = mock_enan.run_pca.call_args
         ensembles_list = call_args[0]
         assert len(ensembles_list) > 0
+
+
+class TestProtocolCalculatorSelection:
+    """'-m' is --mult in rot8: it must not count as an explicit --method."""
+
+    @pytest.fixture
+    def protocol(self, tmp_path):
+        p = tmp_path / "protocol.json"
+        p.write_text('{"0": {"opt": true, "freq": true, "calculator": "tblite", "functional": "GFN1-xTB"}}')
+        return str(p)
+
+    @patch("rot8.core.orchestrator.EnAnRunner")
+    @patch("rot8.core.orchestrator.Rot8Runner")
+    def test_mult_flag_keeps_protocol_calculator(self, _r, _e, mock_args, protocol, monkeypatch):
+        from rot8.core.orchestrator import Orchestrator
+        mock_args.protocol = protocol
+        monkeypatch.setattr("sys.argv", ["rot8", "ens.xyz", "-m", "2"])
+        orch = Orchestrator(mock_args)
+        assert (orch.args.engine, orch.args.method, orch.args.task) == ("tblite", "GFN1-xTB", None)
+
+    @pytest.mark.parametrize("argv", [["--method", "GFN2-xTB"], ["--method=GFN2-xTB"]])
+    @patch("rot8.core.orchestrator.EnAnRunner")
+    @patch("rot8.core.orchestrator.Rot8Runner")
+    def test_explicit_method_wins(self, _r, _e, mock_args, protocol, monkeypatch, argv):
+        from rot8.core.orchestrator import Orchestrator
+        mock_args.protocol = protocol
+        monkeypatch.setattr("sys.argv", ["rot8", "ens.xyz", *argv])
+        orch = Orchestrator(mock_args)
+        assert orch.args.method == "GFN2-xTB"

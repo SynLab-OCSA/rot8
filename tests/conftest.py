@@ -113,9 +113,16 @@ def default_settings() -> WorkflowSettings:
 # Path fixtures
 # ---------------------------------------------------------------------------
 
+@pytest.fixture(autouse=True)
+def _isolate_models_dir_env(monkeypatch):
+    """Ignore the user's model directory variables during tests."""
+    monkeypatch.delenv("ENAN_MODELS_DIR", raising=False)
+    monkeypatch.delenv("ROT8_MODELS_DIR", raising=False)
+
+
 @pytest.fixture
 def tmp_models_dir(tmp_path: Path) -> Path:
-    models = tmp_path / ".rot8" / "models"
+    models = tmp_path / ".ensemble_analyzer" / "models"
     models.mkdir(parents=True)
     return models
 

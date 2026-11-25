@@ -2,7 +2,8 @@ import argparse
 from pathlib import Path
 
 
-from rotobond.managers.config import WorkflowSettings, get_models_dir, get_dynamic_methods
+from enan_calculators import get_models_dir
+from rotobond.managers.config import WorkflowSettings, get_dynamic_methods
 
 
 class TestWorkflowSettings:
@@ -14,6 +15,7 @@ class TestWorkflowSettings:
         assert s.charge == 0
         assert s.mult == 1
         assert s.engine == "aimnet"
+        assert s.task is None
         assert s.extend is False
 
     def test_from_args_filters_fields(self):
@@ -50,28 +52,20 @@ class TestWorkflowSettings:
 
 
 class TestGetModelsDir:
-    def test_default_path(self, tmp_models_dir: Path, monkeypatch):
-        home = tmp_models_dir.parent.parent
-        monkeypatch.setattr(Path, "home", lambda: home)
-        result = get_models_dir("aimnet", create=False)
-        assert str(result).endswith(".rot8/models/aimnet")
+    """rotobond uses the EnAn models directory, the one the calculators load from."""
 
-    def test_env_var_override(self, tmp_path: Path, monkeypatch):
-        custom = tmp_path / "shared_models"
-        custom.mkdir()
-        monkeypatch.setenv("ROT8_MODELS_DIR", str(custom))
-        result = get_models_dir("aimnet", create=False)
-        assert result == custom / "aimnet"
-
-    def test_creates_directory(self, tmp_path: Path, monkeypatch):
+    def test_default_path(self, tmp_path: Path, monkeypatch):
         monkeypatch.setattr(Path, "home", lambda: tmp_path)
-        result = get_models_dir("test_engine", create=True)
-        assert result.exists()
+        assert get_models_dir("aimnet") == tmp_path / ".ensemble_analyzer" / "models" / "aimnet"
 
-    def test_no_create(self, tmp_path: Path, monkeypatch):
-        monkeypatch.setattr(Path, "home", lambda: tmp_path)
-        result = get_models_dir("test_engine", create=False)
-        assert not result.exists()
+    def test_rot8_env_var_override(self, tmp_path: Path, monkeypatch):
+        monkeypatch.setenv("ROT8_MODELS_DIR", str(tmp_path / "shared"))
+        assert get_models_dir("aimnet") == tmp_path / "shared" / "aimnet"
+
+    def test_enan_env_var_wins(self, tmp_path: Path, monkeypatch):
+        monkeypatch.setenv("ROT8_MODELS_DIR", str(tmp_path / "rot8"))
+        monkeypatch.setenv("ENAN_MODELS_DIR", str(tmp_path / "enan"))
+        assert get_models_dir("aimnet") == tmp_path / "enan" / "aimnet"
 
 
 class TestGetDynamicMethods:
@@ -87,7 +81,7 @@ class TestGetDynamicMethods:
         assert "aimnet" not in methods
 
     def test_aimnet_with_models(self, monkeypatch, tmp_path):
-        model_dir = tmp_path / ".rot8" / "models" / "aimnet"
+        model_dir = tmp_path / ".ensemble_analyzer" / "models" / "aimnet"
         model_dir.mkdir(parents=True)
         (model_dir / "test_model.pt").write_text("")
         monkeypatch.setattr(Path, "home", lambda: tmp_path)
@@ -99,3 +93,15 @@ class TestGetDynamicMethods:
         monkeypatch.setattr(Path, "home", lambda: tmp_path)
         methods = get_dynamic_methods()
         assert "uma" not in methods
+
+    def test_uma_and_fairchem_share_checkpoints(self, monkeypatch, tmp_path):
+        base = tmp_path / ".ensemble_analyzer" / "models"
+        (base / "uma").mkdir(parents=True)
+        (base / "fairchem").mkdir()
+        (base / "uma" / "uma-s-1p1.pt").write_text("")
+        (base / "fairchem" / "esen_sm_conserving_all.pt").write_text("")
+        monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        methods = get_dynamic_methods()
+        expected = ["esen_sm_conserving_all.pt", "uma-s-1p1.pt"]
+        assert methods["uma"] == expected
+        assert methods["fairchem"] == expected

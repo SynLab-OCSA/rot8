@@ -28,16 +28,16 @@ pip install ensemble_analyzer
 
 | Engine    | Type                          | Extra                  | Model Weights                     |
 |-----------|-------------------------------|------------------------|-----------------------------------|
-| AIMNet2   | MLI potential (equivariant NN) | `aimnet[ase]` (Git)    | `~/.rot8/models/aimnet/`          |
+| AIMNet2   | MLI potential (equivariant NN) | `aimnet[ase]` (Git)    | `~/.ensemble_analyzer/models/aimnet/` |
 | TBLite    | Semi-empirical (GFN-xTB)      | `tblite` (pip/conda)   | Built-in                          |
-| UMA       | MLI potential (fairchem-core)  | `fairchem-core`        | `~/.rot8/models/uma/`             |
-| MACE      | MLI potential                   | `mace-torch` (pip)        | `~/.rot8/models/mace/`             |
+| UMA / FAIRChem | MLI potential (fairchem-core) | `fairchem-core`   | `~/.ensemble_analyzer/models/uma/` or `.../fairchem/` |
+| MACE      | MLI potential                   | `mace-torch` (pip)        | `~/.ensemble_analyzer/models/mace/` |
 
 Point to your model weights directory:
 
 ```bash
-export ROT8_MODELS_DIR="/path/to/model_weights"
-# Default: ~/.rot8/models/<engine>/
+export ENAN_MODELS_DIR="/path/to/model_weights"   # ROT8_MODELS_DIR is still read as a fallback
+# Default: ~/.ensemble_analyzer/models/<engine>/ (same directory used by ensemble-analyzer)
 ```
 
 ## External QM programs

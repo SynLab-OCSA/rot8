@@ -52,14 +52,15 @@ pip install -e ~/Desktop/ensemble_analyzer
 
 | Engine | Type | Extra | Model Weights |
 |--------|------|-------|---------------|
-| **AIMNet2** | ML potential (equivariant NN) | `aimnet[ase]` (Git) | `~/.ROT8/models/aimnet/` |
+| **AIMNet2** | ML potential (equivariant NN) | `aimnet[ase]` (Git) | `~/.ensemble_analyzer/models/aimnet/` |
 | **TBLite** | Semi-empirical (GFN-xTB) | `tblite` (pip/conda) | Built-in |
-| **UMA** | ML potential (fairchem-core) | `fairchem-core` | `~/.ROT8/models/uma/` |
+| **UMA / FAIRChem** | ML potential (fairchem-core) | `fairchem-core` | `~/.ensemble_analyzer/models/uma/` or `.../fairchem/` |
+| **MACE** | ML potential | `mace-torch` | `~/.ensemble_analyzer/models/mace/` |
 
 Point to your model weights directory:
 ```bash
-export ROT8_MODELS_DIR="/path/to/model_weights"
-# Default: ~/.ROT8/models/<engine>/
+export ENAN_MODELS_DIR="/path/to/model_weights"   # ROT8_MODELS_DIR is still read as a fallback
+# Default: ~/.ensemble_analyzer/models/<engine>/ (shared with ensemble-analyzer)
 ```
 
 ### External QM Programs
@@ -162,6 +163,7 @@ rot8 <ensemble.xyz> --protocol <protocol.json> -d <i> <j> <k> <l> [options]
 | `--extend` | Add one image between each original NEB image |
 | `--engine` | Calculator engine (default: aimnet) |
 | `--method` | Engine-dependent method (default: aimnet2_wb97m_d3_0.pt) |
+| `--task` | UMA/FAIRChem task or MACE head (default: model default) |
 | `--fmax-ci` | CI phase force convergence [eV/Å] (default: 0.15) |
 | `--fmax-prerelax` | Pre-relaxation force convergence [eV/Å] (default: 0.50) |
 | `--charge` | Molecular charge (default: 0) |
@@ -183,8 +185,9 @@ rotobond <input.xyz> -i <j> <k> <l> [options]
 | `-i j k l` | Dihedral atom indices (0-based) |
 | `-a DEG` | Rotation angle in degrees (default: 180) |
 | `-im N` | Number of NEB images (default: 6) |
-| `--engine` | Calculator engine: aimnet, tblite, uma |
+| `--engine` | Calculator engine: aimnet, tblite, uma, fairchem, mace |
 | `--method` | Engine-dependent method |
+| `--task` | UMA/FAIRChem task or MACE head |
 | `--fmax-ci` | CI phase force convergence [eV/Å] (default: 0.15) |
 | `--fmax-prerelax` | Pre-relaxation force convergence [eV/Å] (default: 0.50) |
 | `--charge` | Molecular charge (default: 0) |
@@ -296,9 +299,10 @@ The orchestrator automatically generates ephemeral protocol copies:
 
 Calculators are built by `get_ase_calculator()` from `enan_calculators` (shipped with ensemble-analyzer):
 
-- **AIMNet2** — Neural network potential (equivariant architecture). Loads `.pt`/`.jpt` model files from `~/.ROT8/models/aimnet/`.
+- **AIMNet2** — Neural network potential (equivariant architecture). Loads `.pt`/`.jpt` model files from `~/.ensemble_analyzer/models/aimnet/`.
 - **TBLite** — Semi-empirical GFN-xTB (GFN1, GFN2, IPEA1). Built-in parameters, optional ALPB solvation.
-- **UMA** — Universal ML potential via fairchem-core. Loads `.pt` models from `~/.ROT8/models/uma/`.
+- **UMA / FAIRChem** — Universal ML potentials via fairchem-core (same backend). Loads `.pt` models from `~/.ensemble_analyzer/models/uma/` or `.../fairchem/`; `--task` picks the task (default `omol`).
+- **MACE** — MACE foundation models (`.model`/`.pt`) from `~/.ensemble_analyzer/models/mace/`; `--task` picks the head of multi-head models.
 
 ---
 

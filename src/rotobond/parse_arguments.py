@@ -8,9 +8,9 @@ def _engine_help(valid_methods: Dict[str, List[str]]) -> str:
     help_str = "Calculator engine to use. Supported engines and methods:\n"
     for engine, methods in valid_methods.items():
         help_str += f"  - {engine}: {', '.join(methods)}\n"
-    help_str += "\nTo add new models, place the weights (.pt or .jpt) in:\n"
-    help_str += "  ~/.rot8/models/<engine_name>/\n"
-    help_str += "or set the ROT8_MODELS_DIR environment variable for a custom shared path.\n"
+    help_str += "\nTo add new models, place the weights (.pt, .jpt or .model) in:\n"
+    help_str += "  ~/.ensemble_analyzer/models/<engine_name>/\n"
+    help_str += "or set ENAN_MODELS_DIR (or ROT8_MODELS_DIR) for a custom shared path.\n"
     help_str += "\n(default: %(default)s)"
     return help_str
 
@@ -42,7 +42,7 @@ def validate_arguments(
     if args.engine not in valid_methods:
         parser.error(
             f"Engine '{args.engine}' has no models available. Place the weights in "
-            f"~/.rot8/models/{args.engine}/ or $ROT8_MODELS_DIR/{args.engine}/. "
+            f"~/.ensemble_analyzer/models/{args.engine}/ or $ENAN_MODELS_DIR/{args.engine}/. "
             f"Available engines: {', '.join(valid_methods)}"
         )
     if args.method not in valid_methods[args.engine]:
@@ -156,6 +156,13 @@ def parse_arguments() -> argparse.Namespace:
         type=str,
         default="aimnet2_wb97m_d3_0.pt",
         help="Calculator method to use. It is engine-dependent (default: %(default)s)"
+    )
+
+    calc_group.add_argument(
+        "--task",
+        type=str,
+        default=None,
+        help="Task (UMA/FAIRChem, e.g. 'omol') or head (MACE) of the model (default: model default)"
     )
 
     calc_group.add_argument(

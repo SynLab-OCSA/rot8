@@ -57,6 +57,7 @@ class Rot8Runner:
             mult=self.base_args.mult,
             method=self.base_args.method,
             solvent=self.base_args.solvent,
+            **({"task": task} if (task := getattr(self.base_args, "task", None)) else {}),
         )
 
         failed: List[int] = []

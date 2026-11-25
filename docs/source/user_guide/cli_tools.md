@@ -35,8 +35,9 @@ rot8 <ensemble.xyz> --protocol <protocol.json> -d <i> <j> <k> <l> [options]
 | `--freeze`             | `False`       | Use constrained + TS two-step protocol         |
 | `-im` `--images`       | `6`           | Number of NEB intermediate images              |
 | `--extend`             | `False`       | Add one image between each NEB image           |
-| `--engine`             | `aimnet`      | Calculator engine (`aimnet`, `tblite`, `uma`)  |
+| `--engine`             | `aimnet`      | Calculator engine (`aimnet`, `tblite`, `uma`, `fairchem`, `mace`) |
 | `--method`             | *(auto)*      | Engine-dependent method/weights file           |
+| `--task`               | *(model)*     | UMA/FAIRChem task or MACE head                 |
 | `--charge`             | `0`           | Molecular charge                               |
 | `-m` `--mult`          | `1`           | Spin multiplicity                              |
 | `-s` `--solvent`       | `""`          | Solvent model (engine-dependent)               |
@@ -84,6 +85,7 @@ rotobond <input.xyz> -i <j> <k> <l> [options]
 | `--extend`             | `False`       | Add one image between each NEB image     |
 | `--engine`             | `aimnet`      | Calculator engine                        |
 | `--method`             | *(auto)*      | Engine-specific method/weights file      |
+| `--task`               | *(model)*     | UMA/FAIRChem task or MACE head           |
 | `--charge`             | `0`           | Molecular charge                         |
 | `-m` `--mult`          | `1`           | Spin multiplicity                        |
 | `-s` `--solvent`       | `""`          | Solvent model                            |

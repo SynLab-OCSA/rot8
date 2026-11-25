@@ -50,6 +50,7 @@ def parse_arguments() -> argparse.Namespace:
     rot8_group = parser.add_argument_group("Rot8 Calculator & Optimization Parameters")
     rot8_group.add_argument("--engine", type=str, default="aimnet", help="Calculator engine for Rot8 (default: %(default)s)")
     rot8_group.add_argument("--method", type=str, default="aimnet2_wb97m_d3_0.pt", help="Rot8 method (engine-dependent). Default: %(default)s")
+    rot8_group.add_argument("--task", type=str, default=None, help="Task (UMA/FAIRChem, e.g. 'omol') or head (MACE) of the model. Default: model default")
     rot8_group.add_argument("--fmax-ci", type=float, default=0.15, help="Force threshold for CI phase in eV/A (default: %(default)s)")
     rot8_group.add_argument("--fmax-prerelax", type=float, default=0.50, help="Force threshold for pre-relax in eV/A (default: %(default)s)")
 

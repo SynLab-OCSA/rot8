@@ -10,7 +10,7 @@ which ships with ensemble-analyzer.
 Neural network potential using an equivariant architecture. rot8 loads
 AIMNet2 ASE calculators from `.pt` or `.jpt` model files.
 
-- **Model directory**: `~/.rot8/models/aimnet/` or `$ROT8_MODELS_DIR/aimnet/`
+- **Model directory**: `~/.ensemble_analyzer/models/aimnet/` or `$ENAN_MODELS_DIR/aimnet/`
 - **Thread control**: `torch.set_num_threads()` is set per worker
 - **Protocol**: `"calculator": "aimnet"`, `"functional": "<model_file>.pt"`
 
@@ -22,14 +22,24 @@ external model files needed.
 - **Solvation**: ALPB solvation model via `"solvent": {"solvent": "water"}`
 - **Protocol**: `"calculator": "tblite"`, `"functional": "GFN2-xTB"`
 
-### UMA
+### UMA / FAIRChem
 
-Universal ML potential from fairchem-core. Loads `.pt` model checkpoints.
+Universal ML potentials from fairchem-core. `uma` and `fairchem` are the same
+backend and load `.pt` checkpoints (UMA, eSEN, AllScAIP).
 
-- **Model directory**: `~/.rot8/models/uma/` or `$ROT8_MODELS_DIR/uma/`
-- **Charge/spin injection**: custom atom-level charge and spin multiplicity
-  injection for fairchem models
-- **Protocol**: `"calculator": "uma"`, `"functional": "<model_file>.pt"`
+- **Model directory**: `~/.ensemble_analyzer/models/uma/` or `.../fairchem/`
+  (both are scanned), or the same under `$ENAN_MODELS_DIR`
+- **Task**: `--task` (default `omol`); known checkpoints reject tasks they do
+  not support
+- **Protocol**: `"calculator": "uma"`, `"functional": "<model_file>.pt"`, optional `"task": "omol"`
+
+### MACE
+
+MACE foundation models (MACE-OFF, MACE-OMOL, MACE-MH, MACE-POLAR, Egret).
+
+- **Model directory**: `~/.ensemble_analyzer/models/mace/` (`.model` or `.pt`)
+- **Head**: `--task` selects the head of multi-head models (e.g. `omol`, `spice_wB97M`)
+- **Protocol**: `"calculator": "mace"`, `"functional": "<model_file>.model"`, optional `"task"`
 
 ## Two-phase DyNEB
 
@@ -86,7 +96,8 @@ workdir/
 
 | Variable          | Description                                      |
 |-------------------|--------------------------------------------------|
-| `ROT8_MODELS_DIR` | Custom model directory (overrides `~/.rot8/`)    |
+| `ENAN_MODELS_DIR` | Model directory (default `~/.ensemble_analyzer/models/`) |
+| `ROT8_MODELS_DIR` | Fallback for `ENAN_MODELS_DIR`                   |
 | `DEBUG`           | Set to `1` to enable debug logging               |
 | `OMP_NUM_THREADS` | Set per worker process for OpenMP parallelism     |
 | `MKL_NUM_THREADS` | Set per worker process for MKL parallelism        |

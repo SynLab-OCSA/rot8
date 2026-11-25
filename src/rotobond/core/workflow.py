@@ -10,9 +10,16 @@ from rotobond.managers.config import WorkflowSettings
 from rotobond.managers.neb_manager import NEBManager
 from rotobond.managers.optimization_manager import OptimizationManager
 from rotobond.core.topology import get_topology_constraints, get_moving_fragment
-from enan_calculators import get_ase_calculator, convert_to_single_point
+from enan_calculators import get_ase_calculator
 from typing import Tuple, List
 from pathlib import Path
+
+
+def convert_to_single_point(atoms: Atoms) -> Atoms:
+    """Return a copy of ``atoms`` with no calculator attached."""
+    atoms_copy = atoms.copy()
+    atoms_copy.calc = None
+    return atoms_copy
 
 
 class Rot8Workflow:
@@ -102,6 +109,7 @@ class Rot8Workflow:
                 mult=self.settings.mult,
                 method=self.settings.method,
                 solvent=self.settings.solvent,
+                **({"task": self.settings.task} if self.settings.task else {}),
             )
             reactant = self.opt_manager.run_optimization(self.atoms, "Reactant")
             self._save("reactant_opt.xyz", reactant)
