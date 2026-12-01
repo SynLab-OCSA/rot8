@@ -13,7 +13,7 @@ dependencies = [
     "scipy",
     "aimnet",
     "fairchem-core",
-    "ensemble-analyzer>=1.1",
+    "ensemble-analyzer>=1.3",
 ]
 
 [project.scripts]
