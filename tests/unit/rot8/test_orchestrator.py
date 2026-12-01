@@ -1,3 +1,5 @@
+"""Unit tests for rot8.core.orchestrator.Orchestrator."""
+
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -5,7 +7,12 @@ import pytest
 
 
 @pytest.fixture
-def mock_args():
+def mock_args() -> MagicMock:
+    """Build a mock argparse namespace with default rot8 options.
+
+    Returns:
+        A MagicMock carrying the attributes the orchestrator reads.
+    """
     args = MagicMock()
     args.ensemble = "input.xyz"
     args.protocol = "protocol.json"
@@ -33,15 +40,31 @@ def mock_args():
 
 
 class TestOrchestrator:
+    """Tests for orchestrator initialisation and the run loop."""
+
     @patch("rot8.core.orchestrator.EnAnRunner")
     @patch("rot8.core.orchestrator.Rot8Runner")
-    def test_initialization(self, mock_rot8, mock_enan, mock_args):
+    def test_initialization(self, mock_rot8: MagicMock, mock_enan: MagicMock, mock_args: MagicMock) -> None:
+        """Copy dihedral and freeze settings from the arguments."""
         from rot8.core.orchestrator import Orchestrator
         orch = Orchestrator(mock_args)
         assert orch.dihedral == [0, 1, 2, 3]
         assert orch.freeze is False
 
-    def _setup_orch_test(self, mock_rot8_cls, mock_enan_cls, mock_args, tmp_path):
+    def _setup_orch_test(
+        self, mock_rot8_cls: MagicMock, mock_enan_cls: MagicMock, mock_args: MagicMock, tmp_path: Path
+    ) -> tuple[MagicMock, MagicMock]:
+        """Wire mocked runners and write the input files an orchestrator run needs.
+
+        Args:
+            mock_rot8_cls: Patched Rot8Runner class.
+            mock_enan_cls: Patched EnAnRunner class.
+            mock_args: Mock command-line arguments, updated in place.
+            tmp_path: Directory receiving the fake input and result files.
+
+        Returns:
+            The EnAnRunner and Rot8Runner instances returned by the patched classes.
+        """
         mock_enan = MagicMock()
         mock_enan_cls.return_value = mock_enan
 
@@ -73,12 +96,13 @@ class TestOrchestrator:
 
     @patch("rot8.core.orchestrator.EnAnRunner")
     @patch("rot8.core.orchestrator.Rot8Runner")
-    def test_run_basic_2_steps(self, mock_rot8_cls, mock_enan_cls, mock_args, tmp_path):
+    def test_run_basic_2_steps(self, mock_rot8_cls: MagicMock, mock_enan_cls: MagicMock, mock_args: MagicMock, tmp_path: Path) -> None:
+        """Run optimisation, rotation and PCA in a basic two-step protocol."""
         mock_enan, mock_rot8 = self._setup_orch_test(mock_rot8_cls, mock_enan_cls, mock_args, tmp_path)
 
         from rot8.core.orchestrator import Orchestrator
         orch = Orchestrator(mock_args)
-        orch.runner_logger = MagicMock()
+        orch.runner_logger = MagicMock()  # type: ignore[attr-defined]
         orch.logger = MagicMock()
 
         with patch.object(Path, "cwd", return_value=tmp_path):
@@ -90,7 +114,8 @@ class TestOrchestrator:
 
     @patch("rot8.core.orchestrator.EnAnRunner")
     @patch("rot8.core.orchestrator.Rot8Runner")
-    def test_run_with_freeze(self, mock_rot8_cls, mock_enan_cls, mock_args, tmp_path):
+    def test_run_with_freeze(self, mock_rot8_cls: MagicMock, mock_enan_cls: MagicMock, mock_args: MagicMock, tmp_path: Path) -> None:
+        """Request frozen optimisations when freeze is enabled."""
         mock_args.freeze = True
         mock_enan, mock_rot8 = self._setup_orch_test(mock_rot8_cls, mock_enan_cls, mock_args, tmp_path)
 
@@ -109,8 +134,9 @@ class TestOrchestrator:
     @patch("rot8.core.orchestrator.EnAnRunner")
     @patch("rot8.core.orchestrator.Rot8Runner")
     def test_pca_called_with_all_ensembles(
-        self, mock_rot8_cls, mock_enan_cls, mock_args, tmp_path
-    ):
+        self, mock_rot8_cls: MagicMock, mock_enan_cls: MagicMock, mock_args: MagicMock, tmp_path: Path
+    ) -> None:
+        """Pass a non-empty list of ensembles to the PCA step."""
         mock_enan, mock_rot8 = self._setup_orch_test(mock_rot8_cls, mock_enan_cls, mock_args, tmp_path)
 
         from rot8.core.orchestrator import Orchestrator
@@ -129,14 +155,25 @@ class TestProtocolCalculatorSelection:
     """'-m' is --mult in rot8: it must not count as an explicit --method."""
 
     @pytest.fixture
-    def protocol(self, tmp_path):
+    def protocol(self, tmp_path: Path) -> str:
+        """Write a protocol whose first step selects a tblite calculator.
+
+        Args:
+            tmp_path: Directory receiving the protocol file.
+
+        Returns:
+            Path of the protocol file as a string.
+        """
         p = tmp_path / "protocol.json"
         p.write_text('{"0": {"opt": true, "freq": true, "calculator": "tblite", "functional": "GFN1-xTB"}}')
         return str(p)
 
     @patch("rot8.core.orchestrator.EnAnRunner")
     @patch("rot8.core.orchestrator.Rot8Runner")
-    def test_mult_flag_keeps_protocol_calculator(self, _r, _e, mock_args, protocol, monkeypatch):
+    def test_mult_flag_keeps_protocol_calculator(
+        self, _r: MagicMock, _e: MagicMock, mock_args: MagicMock, protocol: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Keep the protocol calculator when only -m (multiplicity) is given."""
         from rot8.core.orchestrator import Orchestrator
         mock_args.protocol = protocol
         monkeypatch.setattr("sys.argv", ["rot8", "ens.xyz", "-m", "2"])
@@ -146,7 +183,16 @@ class TestProtocolCalculatorSelection:
     @pytest.mark.parametrize("argv", [["--method", "GFN2-xTB"], ["--method=GFN2-xTB"]])
     @patch("rot8.core.orchestrator.EnAnRunner")
     @patch("rot8.core.orchestrator.Rot8Runner")
-    def test_explicit_method_wins(self, _r, _e, mock_args, protocol, monkeypatch, argv):
+    def test_explicit_method_wins(
+        self,
+        _r: MagicMock,
+        _e: MagicMock,
+        mock_args: MagicMock,
+        protocol: str,
+        monkeypatch: pytest.MonkeyPatch,
+        argv: list[str],
+    ) -> None:
+        """Let an explicit --method override the protocol method."""
         from rot8.core.orchestrator import Orchestrator
         mock_args.protocol = protocol
         monkeypatch.setattr("sys.argv", ["rot8", "ens.xyz", *argv])

@@ -5,14 +5,11 @@ CLI usage::
     rot8_timing [workdir] [--json] [--detailed]
 """
 
-from __future__ import annotations
-
 import re
 import sys
 import json
 import argparse
 from pathlib import Path
-from typing import List, Optional
 from dataclasses import dataclass, field, asdict
 
 
@@ -34,6 +31,15 @@ RE_RB_TOTAL   = re.compile(r'✓ Elapsed Time: (.+)')
 
 
 def _parse_timedelta(s: str) -> float:
+    """Convert a ``H:MM:SS(.ffffff)`` or ``MM:SS`` string to seconds.
+
+    Args:
+        s: Time string as printed by :class:`datetime.timedelta`.
+
+    Returns:
+        Duration in seconds, or 0.0 if the format is not recognised.
+
+    """
     parts = s.strip().split(':')
     if len(parts) == 3:
         return int(parts[0]) * 3600 + int(parts[1]) * 60 + float(parts[2])
@@ -43,11 +49,31 @@ def _parse_timedelta(s: str) -> float:
 
 
 def _strip_ansi(text: str) -> str:
+    """Remove ANSI escape sequences (colors) from a text.
+
+    Args:
+        text: Text possibly containing ANSI escape codes.
+
+    Returns:
+        Text without escape codes.
+
+    """
     return _ANSI_RE.sub('', text)
 
 
 @dataclass
 class StepTiming:
+    """Wall-clock timings of one rotation step, in seconds.
+
+    Attributes:
+        step_name: Step label (e.g. ``"step_001_ang_120"``).
+        rotobond: Time spent in the rotobond path search.
+        enan_frozen: Time spent in the frozen pre-optimization.
+        enan_ts: Time spent in the TS optimization (frozen time included).
+        enan_prod: Time spent in the product optimization.
+
+    """
+
     step_name: str = ''
     rotobond: float = 0.0
     enan_frozen: float = 0.0
@@ -57,6 +83,16 @@ class StepTiming:
 
 @dataclass
 class RotoBondSubTiming:
+    """Sub-step timings of a single rotobond run, in seconds.
+
+    Attributes:
+        topology: Topology analysis time.
+        reactant_opt: Reactant optimization time.
+        neb: Path (NEB) optimization time.
+        total: Total elapsed time.
+
+    """
+
     topology: float = 0.0
     reactant_opt: float = 0.0
     neb: float = 0.0
@@ -65,33 +101,59 @@ class RotoBondSubTiming:
 
 @dataclass
 class TimingData:
+    """Timing breakdown of a complete rot8 run, in seconds.
+
+    Attributes:
+        init_opt: Initial GS optimization time.
+        steps: Per-step timings (the initial optimization is ``step_000``).
+        pca: Final PCA clustering time.
+        total_elapsed: Total elapsed time of the workflow.
+        has_freeze: Whether frozen pre-optimizations were run.
+        rotobond_subtiming: Rotobond sub-step timings per conformer, keyed by
+            rotation step directory.
+
+    """
+
     init_opt: float = 0.0
-    steps: List[StepTiming] = field(default_factory=list)
+    steps: list[StepTiming] = field(default_factory=list)
     pca: float = 0.0
     total_elapsed: float = 0.0
     has_freeze: bool = True
-    rotobond_subtiming: dict = field(default_factory=dict)
+    rotobond_subtiming: dict[str, list[RotoBondSubTiming]] = field(default_factory=dict)
 
     @property
     def total_rotobond(self) -> float:
+        """Total time spent in rotobond across all steps."""
         return sum(s.rotobond for s in self.steps)
 
     @property
     def total_enan_phases(self) -> float:
+        """Total time spent in ensemble-analyzer phases, PCA included."""
         return sum(
             s.enan_frozen + s.enan_ts + s.enan_prod for s in self.steps
         ) + self.pca
 
     @property
     def accounted(self) -> float:
+        """Time accounted for by rotobond and ensemble-analyzer phases."""
         return self.total_rotobond + self.total_enan_phases
 
     @property
     def overhead(self) -> float:
+        """Elapsed time not accounted for by any tracked phase (never negative)."""
         return max(0.0, self.total_elapsed - self.accounted)
 
 
 def parse_rot8_out(path: str) -> TimingData:
+    """Parse the timings printed in a rot8 log file.
+
+    Args:
+        path: Path to the rot8 log (``rot8.out``).
+
+    Returns:
+        Timing breakdown of the run.
+
+    """
     text = _strip_ansi(Path(path).read_text())
     data = TimingData()
 
@@ -131,10 +193,19 @@ def parse_rot8_out(path: str) -> TimingData:
     return data
 
 
-def parse_rotobond_log(path: str) -> Optional[RotoBondSubTiming]:
+def parse_rotobond_log(path: str) -> RotoBondSubTiming | None:
+    """Parse the sub-step timings printed in a rotobond log file.
+
+    Args:
+        path: Path to a ``rotobond_*.out`` log.
+
+    Returns:
+        Sub-step timings, or None if the file is unreadable or has no timings.
+
+    """
     try:
         text = _strip_ansi(Path(path).read_text())
-    except (FileNotFoundError, IOError):
+    except (OSError, FileNotFoundError):
         return None
 
     rt = RotoBondSubTiming()
@@ -153,7 +224,16 @@ def parse_rotobond_log(path: str) -> Optional[RotoBondSubTiming]:
     return rt if (rt.total > 0 or rt.topology > 0) else None
 
 
-def scan_rotobond_subtiming(workdir: str) -> dict:
+def scan_rotobond_subtiming(workdir: str) -> dict[str, list[RotoBondSubTiming]]:
+    """Collect rotobond sub-step timings from every rotation step directory.
+
+    Args:
+        workdir: Path to the rot8 working directory.
+
+    Returns:
+        Mapping of ``step_*_rot`` directory names to the per-conformer timings.
+
+    """
     results = {}
     step_dirs = sorted(Path(workdir).glob('step_*_rot'))
     for sd in step_dirs:
@@ -169,15 +249,43 @@ def scan_rotobond_subtiming(workdir: str) -> dict:
 
 
 def _fmt(s: float) -> str:
+    """Format a duration in seconds with one decimal.
+
+    Args:
+        s: Duration in seconds.
+
+    Returns:
+        Formatted duration.
+
+    """
     return f'{s:.1f}'
 
 def _pct(v: float, total: float) -> str:
+    """Format a value as a percentage of a total.
+
+    Args:
+        v: Partial value.
+        total: Reference total.
+
+    Returns:
+        Percentage with one decimal, or ``"-"`` if ``total`` is not positive.
+
+    """
     if total <= 0:
         return '-'
     return f'{v / total * 100:.1f}%'
 
 
 def format_table(data: TimingData) -> str:
+    """Format the per-step timing table and the overall breakdown.
+
+    Args:
+        data: Parsed timing data.
+
+    Returns:
+        Formatted multi-line table.
+
+    """
     lines = []
     sep = '─' * 68
 
@@ -227,6 +335,15 @@ def format_table(data: TimingData) -> str:
 
 
 def format_detailed_table(data: TimingData) -> str:
+    """Format the timing table followed by the rotobond sub-step breakdown.
+
+    Args:
+        data: Parsed timing data, optionally with ``rotobond_subtiming``.
+
+    Returns:
+        Formatted multi-line table.
+
+    """
     lines = [format_table(data)]
 
     lines.append('')
@@ -251,6 +368,7 @@ def format_detailed_table(data: TimingData) -> str:
 
 
 def main() -> None:
+    """Run the ``rot8_timing`` command-line program."""
     parser = argparse.ArgumentParser(
         description='Extract timing breakdown from rot8 run logs.'
     )

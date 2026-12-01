@@ -1,14 +1,25 @@
+"""Integration tests for the rotobond NEB/GSM workflow."""
+
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+from ase import Atoms
 
 from rotobond.core.workflow import Rot8Workflow
 from rotobond.managers.config import WorkflowSettings
 
 
 class TestRot8Workflow:
+    """Tests for rotobond.core.workflow.Rot8Workflow.run."""
+
     @pytest.fixture
-    def settings(self):
+    def settings(self) -> WorkflowSettings:
+        """Build workflow settings for a four-image NEB rotation.
+
+        Returns:
+            Settings for a 180 degree rotation with the aimnet engine.
+        """
         return WorkflowSettings(
             dihedral_indices=[0, 1, 2, 3],
             angle=180.0,
@@ -32,18 +43,19 @@ class TestRot8Workflow:
     @patch("rotobond.core.workflow.os.makedirs")
     def test_run_success(
         self,
-        mock_makedirs,
-        mock_moving,
-        mock_topology,
-        mock_neb_mgr_cls,
-        mock_opt_mgr_cls,
-        mock_get_calc,
-        mock_convert,
-        mock_logger,
-        h2o_atoms,
-        settings,
-        tmp_path,
-    ):
+        mock_makedirs: MagicMock,
+        mock_moving: MagicMock,
+        mock_topology: MagicMock,
+        mock_neb_mgr_cls: MagicMock,
+        mock_opt_mgr_cls: MagicMock,
+        mock_get_calc: MagicMock,
+        mock_convert: MagicMock,
+        mock_logger: MagicMock,
+        h2o_atoms: Atoms,
+        settings: WorkflowSettings,
+        tmp_path: Path,
+    ) -> None:
+        """Return the TS geometry, energy and product of a successful NEB run."""
         mock_moving.return_value = [1, 2]
         mock_topology.return_value = [[1], [2]]
 
@@ -88,18 +100,19 @@ class TestRot8Workflow:
     @patch("rotobond.core.workflow.os.makedirs")
     def test_run_neb_failure_propagates(
         self,
-        mock_makedirs,
-        mock_moving,
-        mock_topology,
-        mock_neb_mgr_cls,
-        mock_opt_mgr_cls,
-        mock_get_calc,
-        mock_convert,
-        mock_logger,
-        h2o_atoms,
-        settings,
-        tmp_path,
-    ):
+        mock_makedirs: MagicMock,
+        mock_moving: MagicMock,
+        mock_topology: MagicMock,
+        mock_neb_mgr_cls: MagicMock,
+        mock_opt_mgr_cls: MagicMock,
+        mock_get_calc: MagicMock,
+        mock_convert: MagicMock,
+        mock_logger: MagicMock,
+        h2o_atoms: Atoms,
+        settings: WorkflowSettings,
+        tmp_path: Path,
+    ) -> None:
+        """Wrap a NEB failure in a RuntimeError."""
         mock_moving.return_value = [1, 2]
         mock_topology.return_value = [[1], [2]]
 
@@ -129,9 +142,18 @@ class TestRot8Workflow:
     @patch("rotobond.core.workflow.NEBManager")
     @patch("rotobond.core.workflow._run_gsm")
     def test_run_gsm_skips_scan(
-        self, mock_run_gsm, mock_neb_mgr_cls, mock_opt_mgr_cls, mock_get_calc, mock_convert,
-        mock_logger, h2o_atoms, settings, tmp_path,
-    ):
+        self,
+        mock_run_gsm: MagicMock,
+        mock_neb_mgr_cls: MagicMock,
+        mock_opt_mgr_cls: MagicMock,
+        mock_get_calc: MagicMock,
+        mock_convert: MagicMock,
+        mock_logger: MagicMock,
+        h2o_atoms: Atoms,
+        settings: WorkflowSettings,
+        tmp_path: Path,
+    ) -> None:
+        """Use GSM instead of the NEB scan and write the TS and product files."""
         mock_opt_mgr_cls.return_value.run_optimization.side_effect = lambda *args, **kw: args[0]
         ts, prod = h2o_atoms.copy(), h2o_atoms.copy()
         ts.calc = MagicMock(get_potential_energy=MagicMock(return_value=-42.0))

@@ -7,10 +7,14 @@ import glob
 import re
 import json
 import numpy as np
+from numpy.typing import NDArray
 from tabulate import tabulate
-from typing import List, Dict, Optional, Any
+from typing import TYPE_CHECKING, Any, TypedDict, Unpack
 
 from rot8.analysis.thermo import recompute_energy_record
+
+if TYPE_CHECKING:
+    from rot8.logger import OrchestratorLogger
 
 EH_TO_KCAL = 627.509469
 R_KCAL = 1.98720425864083e-3
@@ -21,65 +25,87 @@ DEFAULT_ALPHA = 4
 FMT_REL = ".2f"
 FMT_EH = ".8f"
 
+#: Per-folder statistics: ``"nconf"`` (int) plus one dict of arrays and
+#: floats per property (``"E"``, ``"E+ZPVE"``, ``"H"``, ``"G"``).
+FolderStats = dict[str, Any]
 
-def _parse_checkpoint(content: str) -> dict:
+
+class RRHOKwargs(TypedDict, total=False):
+    """Optional thermochemistry settings forwarded to :class:`ReportGenerator`."""
+
+    rrho: bool
+    pressure: float
+    cut_off: float
+    alpha: int
+    linear: bool
+    mult: int
+
+
+def _parse_checkpoint(content: str) -> dict[str, Any]:
     """Parse a checkpoint JSON string, handling non-standard formats.
 
     Tries standard JSON first, then falls back to fixing unquoted numeric keys
     and JavaScript literals (NaN, Infinity).
 
     Args:
-        content (str): Raw JSON string from a checkpoint file.
+        content: Raw JSON string from a checkpoint file.
 
     Returns:
-        dict: Parsed dictionary.
+        Parsed dictionary.
 
     Raises:
         json.JSONDecodeError: If all parsing attempts fail.
+
     """
+    parsed: dict[str, Any]
     try:
-        return json.loads(content)
+        parsed = json.loads(content)
+        return parsed
     except json.JSONDecodeError:
         pass
     fixed = re.sub(r'(?<=[{,])\s*(\d+)\s*:', r' "\1":', content)
     try:
-        return json.loads(fixed)
+        parsed = json.loads(fixed)
+        return parsed
     except json.JSONDecodeError:
         pass
     fixed = re.sub(r'\bNaN\b', 'null', fixed)
     fixed = re.sub(r'\bInfinity\b', '1e308', fixed)
-    return json.loads(fixed)
+    parsed = json.loads(fixed)
+    return parsed
 
 
-def _get_energies(conf: dict) -> dict:
+def _get_energies(conf: dict[str, Any]) -> dict[str, Any]:
     """Extract the energies dictionary from a conformer record.
 
     Handles both ``{"energies": {...}}`` and
     ``{"energies": {"data": {...}}}`` formats.
 
     Args:
-        conf (dict): Conformer record from a checkpoint.
+        conf: Conformer record from a checkpoint.
 
     Returns:
-        dict: Energies dictionary keyed by protocol step.
+        Energies dictionary keyed by protocol step.
+
     """
-    raw = conf.get("energies", {})
+    raw: dict[str, Any] = conf.get("energies", {})
     if "data" in raw:
         raw = raw["data"]
     return raw
 
 
-def _extract(conf: dict, prop: str, step: int | None = None) -> float:
+def _extract(conf: dict[str, Any], prop: str, step: int | None = None) -> float:
     """Extract a thermochemical property from a conformer record.
 
     Args:
-        conf (dict): Conformer record.
-        prop (str): Property name (``"E"``, ``"E+ZPVE"``, ``"H"``, ``"G"``).
-        step (int | None): Protocol step index. If ``None``, uses the last
+        conf: Conformer record.
+        prop: Property name (``"E"``, ``"E+ZPVE"``, ``"H"``, ``"G"``).
+        step: Protocol step index. If ``None``, uses the last
             available step.
 
     Returns:
-        float: Property value, or NaN if unavailable.
+        Property value, or NaN if unavailable.
+
     """
     energies = _get_energies(conf)
     if not energies:
@@ -91,7 +117,7 @@ def _extract(conf: dict, prop: str, step: int | None = None) -> float:
     else:
         key = max(energies.keys(), key=int)
     rec = energies[key]
-    E = rec.get("E", float("nan"))
+    E: float = rec.get("E", float("nan"))
     if prop == "E":
         return E
     if prop == "E+ZPVE":
@@ -101,11 +127,12 @@ def _extract(conf: dict, prop: str, step: int | None = None) -> float:
         h = rec.get("H", float("nan"))
         return E + h if not (np.isnan(E) or np.isnan(h)) else float("nan")
     if prop == "G":
-        return rec.get("G", float("nan"))
+        g: float = rec.get("G", float("nan"))
+        return g
     return float("nan")
 
 
-def _step_types_from_ts_dir(ts_dir: str) -> Optional[List[bool]]:
+def _step_types_from_ts_dir(ts_dir: str) -> list[bool] | None:
     """Determine whether each original protocol step was an optimisation.
 
     Reads ``protocol_frozen.json`` first, then ``protocol_ts.json`` as
@@ -113,11 +140,12 @@ def _step_types_from_ts_dir(ts_dir: str) -> Optional[List[bool]]:
     a TS step) is counted as an optimising step.
 
     Args:
-        ts_dir (str): Path to a TS step directory.
+        ts_dir: Path to a TS step directory.
 
     Returns:
-        Optional[List[bool]]: List of booleans (True = opt step) matching
-        the original protocol step order, or None if no protocol file is found.
+        List of booleans (True = opt step) matching the original protocol
+        step order, or None if no protocol file is found.
+
     """
     for fname in ["protocol_frozen.json", "protocol_ts.json"]:
         path = os.path.join(ts_dir, fname)
@@ -126,11 +154,11 @@ def _step_types_from_ts_dir(ts_dir: str) -> Optional[List[bool]]:
         with open(path) as f:
             protocol = json.load(f)
         if fname == "protocol_ts.json":
-            raw = [isinstance(s, dict) and s.get("opt", False) for s in protocol.values()]
+            raw: list[bool] = [isinstance(s, dict) and s.get("opt", False) for s in protocol.values()]
             if not raw:
                 raw = [False] * len(protocol)
             return raw
-        types = []
+        types: list[bool] = []
         keys = sorted(protocol.keys(), key=int)
         i = 0
         while i < len(keys):
@@ -145,19 +173,20 @@ def _step_types_from_ts_dir(ts_dir: str) -> Optional[List[bool]]:
     return None
 
 
-def _compute_ts_step(orig_types: List[bool], gs_step: int) -> int:
+def _compute_ts_step(orig_types: list[bool], gs_step: int) -> int:
     """Map a GS protocol step to the corresponding TS step index.
 
     In a frozen protocol each original opt step produces two entries:
     a constrained step followed by a TS step. Non-opt steps map directly.
 
     Args:
-        orig_types (List[bool]): List of booleans indicating which original
+        orig_types: List of booleans indicating which original
             steps are opt steps.
-        gs_step (int): GS protocol step index.
+        gs_step: GS protocol step index.
 
     Returns:
-        int: TS protocol step index.
+        TS protocol step index.
+
     """
     opts_before = sum(1 for i in range(gs_step) if orig_types[i])
     if orig_types[gs_step]:
@@ -187,8 +216,11 @@ class ReportGenerator:
         ts_dirs: Mapping of TS directory names to absolute paths.
         gs_data: Mapping of GS directory names to conformer lists.
         ts_data: Mapping of TS directory names to conformer lists.
-        gs_stats: Mapping of GS directory names to computed statistics.
-        ts_stats: Mapping of TS directory names to computed statistics.
+        gs_stats: Mapping of GS directory names to computed statistics
+            (``None`` for empty folders).
+        ts_stats: Mapping of TS directory names to computed statistics
+            (``None`` for empty folders).
+
     """
 
     PROPERTIES = ["E", "E+ZPVE", "H", "G"]
@@ -198,6 +230,22 @@ class ReportGenerator:
                  rrho: bool = False, pressure: float = DEFAULT_PRESSURE,
                  cut_off: float = DEFAULT_CUT_OFF, alpha: int = DEFAULT_ALPHA,
                  linear: bool = False, mult: int = 1) -> None:
+        """Initialize the report generator.
+
+        Args:
+            workdir: Path to the rot8 working directory.
+            temperature: Temperature in K for Boltzmann weighting.
+            gs_step: Protocol step index for GS energies (``None`` = last step).
+            ts_step: Protocol step index for TS energies (``None`` = mapped
+                from ``gs_step`` or last step).
+            rrho: Whether to recompute thermochemistry via qRRHO.
+            pressure: Pressure in kPa for thermochemistry.
+            cut_off: qRRHO cut-off frequency in cm\u207b\u00b9.
+            alpha: qRRHO damping parameter.
+            linear: Whether the molecule is linear.
+            mult: Spin multiplicity for electronic entropy.
+
+        """
         self.workdir = os.path.abspath(workdir)
         self.temperature = temperature
         self.gs_step = gs_step
@@ -208,12 +256,12 @@ class ReportGenerator:
         self.alpha = alpha
         self.linear = linear
         self.mult = mult
-        self.gs_dirs: Dict[str, str] = {}
-        self.ts_dirs: Dict[str, str] = {}
-        self.gs_data: Dict[str, list] = {}
-        self.ts_data: Dict[str, list] = {}
-        self.gs_stats: Dict[str, dict] = {}
-        self.ts_stats: Dict[str, dict] = {}
+        self.gs_dirs: dict[str, str] = {}
+        self.ts_dirs: dict[str, str] = {}
+        self.gs_data: dict[str, list[dict[str, Any]]] = {}
+        self.ts_data: dict[str, list[dict[str, Any]]] = {}
+        self.gs_stats: dict[str, FolderStats | None] = {}
+        self.ts_stats: dict[str, FolderStats | None] = {}
 
     def scan_directories(self) -> None:
         """Scan the workdir for GS and TS step directories containing checkpoint.json."""
@@ -251,18 +299,19 @@ class ReportGenerator:
         self.ts_step = _compute_ts_step(types, self.gs_step)
 
     @staticmethod
-    def load_checkpoint(path: str) -> list:
+    def load_checkpoint(path: str) -> list[dict[str, Any]]:
         """Load conformer records from a checkpoint JSON file.
 
         Prefers ``.checkpoint_filtered.json`` (written by TSChecker) over
         the original ``checkpoint.json``.
 
         Args:
-            path (str): Path to the checkpoint directory containing
+            path: Path to the checkpoint directory containing
                 ``checkpoint.json``.
 
         Returns:
-            list: List of active conformer records, sorted by key.
+            List of active conformer records, sorted by key.
+
         """
         fpath = os.path.join(path, ".checkpoint_filtered.json")
         if not os.path.isfile(fpath):
@@ -276,42 +325,47 @@ class ReportGenerator:
             return []
         return [data[k] for k in sorted(data.keys(), key=int) if data[k].get("active", True)]
 
-    def extract_property(self, conf: dict, prop: str, step: int | None = None) -> float:
+    def extract_property(self, conf: dict[str, Any], prop: str, step: int | None = None) -> float:
         """Extract a property from a conformer at the given protocol step.
 
         Args:
-            conf (dict): Conformer record.
-            prop (str): Property name.
-            step (int | None): Protocol step index (default: ``self.gs_step``).
+            conf: Conformer record.
+            prop: Property name.
+            step: Protocol step index (default: ``self.gs_step``).
 
         Returns:
-            float: Property value or NaN.
+            Property value or NaN.
+
         """
         if step is None:
             step = self.gs_step
         return _extract(conf, prop, step=step)
 
-    def get_properties(self, conformers: list, prop: str, step: int | None = None) -> np.ndarray:
+    def get_properties(
+        self, conformers: list[dict[str, Any]], prop: str, step: int | None = None,
+    ) -> NDArray[np.float64]:
         """Get a property array across all conformers.
 
         Args:
-            conformers (list): List of conformer records.
-            prop (str): Property name.
-            step (int | None): Protocol step index (default: ``self.gs_step``).
+            conformers: List of conformer records.
+            prop: Property name.
+            step: Protocol step index (default: ``self.gs_step``).
 
         Returns:
-            np.ndarray: NumPy array of property values.
+            NumPy array of property values.
+
         """
         return np.array([self.extract_property(c, prop, step=step) for c in conformers], dtype=float)
 
-    def compute_weights(self, values: np.ndarray) -> np.ndarray:
+    def compute_weights(self, values: NDArray[np.float64]) -> NDArray[np.float64]:
         """Compute Boltzmann weights from energy values.
 
         Args:
-            values (np.ndarray): Array of energy values in Hartree.
+            values: Array of energy values in Hartree.
 
         Returns:
-            np.ndarray: Array of Boltzmann weights (summing to 1 for valid entries).
+            Array of Boltzmann weights (summing to 1 for valid entries).
+
         """
         vals = np.array(values, dtype=float)
         valid = ~np.isnan(vals)
@@ -326,7 +380,7 @@ class ReportGenerator:
         vmin = np.min(kcal[valid])
         kT = R_KCAL * self.temperature
         exp = np.clip(-(kcal - vmin) / kT, -700, 700)
-        weights = np.exp(exp)
+        weights: NDArray[np.float64] = np.exp(exp)
         weights[~valid] = 0.0
         total = np.sum(weights)
         if total > 0:
@@ -334,15 +388,16 @@ class ReportGenerator:
         return weights
 
     @staticmethod
-    def wavg(values: np.ndarray, weights: np.ndarray) -> float:
+    def wavg(values: NDArray[np.float64], weights: NDArray[np.float64]) -> float:
         """Compute a weighted average.
 
         Args:
-            values (np.ndarray): Array of values.
-            weights (np.ndarray): Array of weights.
+            values: Array of values.
+            weights: Array of weights.
 
         Returns:
-            float: Weighted average, or NaN if no valid values.
+            Weighted average, or NaN if no valid values.
+
         """
         vals = np.array(values, dtype=float)
         valid = ~np.isnan(vals)
@@ -352,33 +407,35 @@ class ReportGenerator:
         return float(np.sum(vals[valid] * weights[valid]) / s) if s > 0 else float("nan")
 
     @staticmethod
-    def minimum(values: np.ndarray) -> float:
+    def minimum(values: NDArray[np.float64]) -> float:
         """Compute the minimum of an array, ignoring NaNs.
 
         Args:
-            values (np.ndarray): Array of values.
+            values: Array of values.
 
         Returns:
-            float: Minimum value, or NaN if no valid entries.
+            Minimum value, or NaN if no valid entries.
+
         """
         vals = np.array(values, dtype=float)
         valid = ~np.isnan(vals)
         return float(np.min(vals[valid])) if np.any(valid) else float("nan")
 
-    def _compute_folder_stats(self, confs: list, step: int | None = None) -> dict:
+    def _compute_folder_stats(self, confs: list[dict[str, Any]], step: int | None = None) -> FolderStats:
         """Compute per-property statistics for a list of conformers.
 
         Args:
-            confs (list): List of conformer records.
-            step (int | None): Protocol step index.
+            confs: List of conformer records.
+            step: Protocol step index.
 
         Returns:
-            dict: Dictionary with ``nconf`` and per-property stats
+            Dictionary with ``nconf`` and per-property stats
             (``values``, ``rel``, ``min``, ``weights``, ``wavg_abs``, ``wavg_rel``).
+
         """
         props = {p: self.get_properties(confs, p, step=step) for p in self.PROPERTIES}
 
-        stats = {}
+        stats: FolderStats = {}
         for p in self.PROPERTIES:
             vals = props[p]
             min_p = self.minimum(vals)
@@ -399,13 +456,14 @@ class ReportGenerator:
         stats["nconf"] = len(confs)
         return stats
 
-    def _recompute_thermochemistry(self, confs: list, label: str, step: int | None) -> None:
+    def _recompute_thermochemistry(self, confs: list[dict[str, Any]], label: str, step: int | None) -> None:
         """Recompute thermochemistry for all conformers in a list.
 
         Args:
-            confs (list): List of conformer records.
-            label (str): Human-readable label for logging.
-            step (int | None): Protocol step index. If ``None``, uses the last step.
+            confs: List of conformer records.
+            label: Human-readable label for logging.
+            step: Protocol step index. If ``None``, uses the last step.
+
         """
         if not confs:
             return
@@ -455,26 +513,29 @@ class ReportGenerator:
         """Generate a short display name for a directory.
 
         Args:
-            name (str): Directory key.
-            label (str): ``"GS"`` or ``"TS"``.
+            name: Directory key.
+            label: ``"GS"`` or ``"TS"``.
 
         Returns:
-            str: Formatted display name, e.g. ``"GS_01"``.
+            Formatted display name, e.g. ``"GS_01"``.
+
         """
         names = sorted(self.gs_dirs.keys()) if label == "GS" else sorted(self.ts_dirs.keys())
         return f"{label}_{names.index(name):02d}"
 
-    def _conf_table(self, directories: dict, data: dict, stats_dict: dict, label: str,
-                    step: int | None, lines: list) -> None:
+    def _conf_table(self, directories: dict[str, str], data: dict[str, list[dict[str, Any]]],
+                    stats_dict: dict[str, FolderStats | None], label: str,
+                    step: int | None, lines: list[str]) -> None:
         """Append a formatted conformer table for a set of directories.
 
         Args:
-            directories (dict): Mapping of directory names to paths.
-            data (dict): Mapping of directory names to conformer lists.
-            stats_dict (dict): Mapping of directory names to stats dictionaries.
-            label (str): ``"GS"`` or ``"TS"``.
-            step (int | None): Protocol step index.
-            lines (list): List of output lines to append to.
+            directories: Mapping of directory names to paths.
+            data: Mapping of directory names to conformer lists.
+            stats_dict: Mapping of directory names to stats dictionaries.
+            label: ``"GS"`` or ``"TS"``.
+            step: Protocol step index.
+            lines: List of output lines to append to.
+
         """
         for name in sorted(directories.keys()):
             confs = data.get(name, [])
@@ -484,7 +545,7 @@ class ReportGenerator:
             dname = self._display_name(name, label)
             lines.append(f"{label}: {dname}  \u2014  {st['nconf']} conformers")
             lines.append("-" * 170)
-            rows = []
+            rows: list[list[object]] = []
             for idx, c in enumerate(confs):
                 E = self.extract_property(c, "E", step=step)
                 Ez = self.extract_property(c, "E+ZPVE", step=step)
@@ -520,9 +581,10 @@ class ReportGenerator:
         """Generate conformer tables for all GS and TS ensembles.
 
         Returns:
-            str: Formatted string of all conformer tables.
+            Formatted string of all conformer tables.
+
         """
-        lines = []
+        lines: list[str] = []
         lines.append("=" * 170)
         lines.append("  CONFORMER TABLES: ALL GS AND TS ENSEMBLES")
         lines.append("=" * 170)
@@ -535,9 +597,10 @@ class ReportGenerator:
         """Generate a summary table of Boltzmann-weighted averages and minima.
 
         Returns:
-            str: Formatted summary table string.
+            Formatted summary table string.
+
         """
-        lines = []
+        lines: list[str] = []
         lines.append("=" * 170)
         lines.append("  SUMMARY: BOLTZMANN-WEIGHTED AVERAGES AND MINIMA (Eh)")
         lines.append("=" * 170)
@@ -548,12 +611,12 @@ class ReportGenerator:
             lines.append("-" * 170)
             header = ["Ensemble", "nConf", "E_av", "E+ZPVE_av", "H_av", "G_av",
                        "E_min", "E+ZPVE_min", "H_min", "G_min"]
-            rows = []
+            rows: list[list[object]] = []
             for name in sorted(dirs.keys()):
                 st = stats_dict.get(name)
                 if st is None or st["nconf"] == 0:
                     continue
-                row = [self._display_name(name, label), st["nconf"]]
+                row: list[object] = [self._display_name(name, label), st["nconf"]]
                 for p in self.PROPERTIES:
                     v = st[p]["wavg_abs"]
                     row.append(f"{v:{FMT_EH}}" if not np.isnan(v) else "N/A")
@@ -573,9 +636,10 @@ class ReportGenerator:
         Includes a minimum-barrier summary across all GS/TS pairs.
 
         Returns:
-            str: Formatted double-entry table string.
+            Formatted double-entry table string.
+
         """
-        lines = []
+        lines: list[str] = []
         lines.append("=" * 130)
         lines.append("  DOUBLE-ENTRY TABLES: TS - GS  (kcal/mol)")
         lines.append("=" * 130)
@@ -594,7 +658,7 @@ class ReportGenerator:
                 lines.append("  " + "-" * (len(title) + 2))
                 lines.append("    Rows: GS  |  Columns: TS  |  Value = TS \u2212 GS (kcal/mol)")
                 lines.append("")
-                rows = []
+                rows: list[list[str]] = []
                 for gs in gs_names:
                     g_st = self.gs_stats.get(gs)
                     if g_st is None or g_st["nconf"] == 0:
@@ -622,11 +686,11 @@ class ReportGenerator:
         lines.append("  " + "-" * 60)
         lines.append("")
 
-        min_barrier = []
-        avg_barrier = []
+        min_barrier: list[float] = []
+        avg_barrier: list[float] = []
         for p in self.PROPERTIES:
-            min_diffs = []
-            avg_diffs = []
+            min_diffs: list[float] = []
+            avg_diffs: list[float] = []
             for gs in gs_names:
                 g_st = self.gs_stats.get(gs)
                 if g_st is None or g_st["nconf"] == 0:
@@ -662,7 +726,8 @@ class ReportGenerator:
         """Generate the full report combining all tables.
 
         Returns:
-            str: Complete report string.
+            Complete report string.
+
         """
         return "\n\n".join([
             self.generate_all_conformer_tables(),
@@ -674,7 +739,8 @@ class ReportGenerator:
         """Write the report to a file.
 
         Args:
-            path (str): Output file path.
+            path: Output file path.
+
         """
         with open(path, "w") as f:
             f.write(self.generate_report())
@@ -682,21 +748,23 @@ class ReportGenerator:
     @classmethod
     def run_from_workdir(cls, workdir: str, temperature: float = DEFAULT_TEMP,
                          save: bool = True, gs_step: int | None = None, ts_step: int | None = None,
-                         logger: Any = None, **rrho_kwargs: Any) -> str:
-        """Convenience method to generate and optionally save a report.
+                         logger: OrchestratorLogger | None = None,
+                         **rrho_kwargs: Unpack[RRHOKwargs]) -> str:
+        """Generate a report for a working directory and optionally save it.
 
         Args:
-            workdir (str): Path to the rot8 working directory.
-            temperature (float): Temperature in K.
-            save (bool): Whether to save the report to ``report_GS_TS.txt``.
-            gs_step (int | None): GS protocol step index.
-            ts_step (int | None): TS protocol step index.
-            logger (Any): Optional logger instance.
+            workdir: Path to the rot8 working directory.
+            temperature: Temperature in K.
+            save: Whether to save the report to ``report_GS_TS.txt``.
+            gs_step: GS protocol step index.
+            ts_step: TS protocol step index.
+            logger: Optional logger instance.
             **rrho_kwargs: Additional keyword arguments passed to the constructor
                 (e.g. ``rrho``, ``pressure``, ``cut_off``, ``alpha``, ``linear``, ``mult``).
 
         Returns:
-            str: Report string (empty if no checkpoint data found).
+            Report string (empty if no checkpoint data found).
+
         """
         gen = cls(workdir, temperature, gs_step=gs_step, ts_step=ts_step, **rrho_kwargs)
         gen.scan_directories()

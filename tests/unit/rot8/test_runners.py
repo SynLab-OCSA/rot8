@@ -1,15 +1,22 @@
+"""Tests for the EnAn and rot8 runners and the work_in_dir context manager."""
+
+import json
 import os
 import sys
-import json
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+from ase import Atoms
 
-from rot8.runners import work_in_dir, EnAnRunner, Rot8Runner
+from rot8.runners import EnAnRunner, Rot8Runner, work_in_dir
 
 
 class TestWorkInDir:
-    def test_changes_and_restores_dir(self, tmp_path):
+    """Tests for the work_in_dir context manager."""
+
+    def test_changes_and_restores_dir(self, tmp_path: Path) -> None:
+        """Create and enter the directory, then restore the original one."""
         original = os.getcwd()
         target = tmp_path / "subdir"
         with work_in_dir(str(target)):
@@ -17,7 +24,8 @@ class TestWorkInDir:
             assert target.exists()
         assert os.getcwd() == original
 
-    def test_restores_on_exception(self, tmp_path):
+    def test_restores_on_exception(self, tmp_path: Path) -> None:
+        """Restore the original directory when the body raises."""
         original = os.getcwd()
         target = tmp_path / "subdir"
         with pytest.raises(RuntimeError):
@@ -27,8 +35,15 @@ class TestWorkInDir:
 
 
 class TestEnAnRunner:
+    """Tests for EnAnRunner."""
+
     @pytest.fixture
-    def base_args(self):
+    def base_args(self) -> MagicMock:
+        """Return CLI arguments for the EnAn runner.
+
+        Returns:
+            A mock namespace with the options EnAnRunner reads.
+        """
         ns = MagicMock()
         ns.cpu = 8
         ns.disable_color = False
@@ -37,10 +52,12 @@ class TestEnAnRunner:
         return ns
 
     @pytest.fixture
-    def runner(self, base_args):
+    def runner(self, base_args: MagicMock) -> EnAnRunner:
+        """Return an EnAn runner built from ``base_args``."""
         return EnAnRunner(base_args)
 
-    def test_inject_ts(self, runner, tmp_path, sample_protocol):
+    def test_inject_ts(self, runner: EnAnRunner, tmp_path: Path, sample_protocol: Path) -> None:
+        """Mark every optimisation step of the protocol as a TS search."""
         result = runner._inject_ts(str(sample_protocol), str(tmp_path))
         with open(result) as f:
             data = json.load(f)
@@ -48,33 +65,39 @@ class TestEnAnRunner:
             if isinstance(step, dict) and step.get("opt"):
                 assert step.get("ts") is True
 
-    def test_build_enan_args_min(self, runner):
+    def test_build_enan_args_min(self, runner: EnAnRunner) -> None:
+        """Pass the ensemble with -e in minimum mode."""
         args = runner._build_enan_args("ensemble.xyz", "protocol.json", "min")
         assert "-e" in args
         assert "ensemble.xyz" in args
 
-    def test_build_enan_args_exclude_H(self, base_args):
+    def test_build_enan_args_exclude_H(self, base_args: MagicMock) -> None:
+        """Add --exclude-H when hydrogens are not excluded."""
         base_args.exclude_H = False
         runner = EnAnRunner(base_args)
         args = runner._build_enan_args("ensemble.xyz", "protocol.json", "min")
         assert "--exclude-H" in args
 
-    def test_build_enan_args_ts(self, runner):
+    def test_build_enan_args_ts(self, runner: EnAnRunner) -> None:
+        """Use the TS log file in TS mode."""
         args = runner._build_enan_args("ensemble.xyz", "protocol.json", "ts")
         assert "enan_ts.log" in args
 
-    def test_build_enan_args_frozen(self, runner):
+    def test_build_enan_args_frozen(self, runner: EnAnRunner) -> None:
+        """Use the frozen log file in frozen mode."""
         args = runner._build_enan_args("ensemble.xyz", "protocol.json", "frozen")
         assert "enan_frozen.log" in args
 
-    def test_build_enan_args_disable_color(self, base_args):
+    def test_build_enan_args_disable_color(self, base_args: MagicMock) -> None:
+        """Forward --disable-color when colours are disabled."""
         base_args.disable_color = True
         runner = EnAnRunner(base_args)
         args = runner._build_enan_args("e.xyz", "p.json", "min")
         assert "--disable-color" in args
 
     @patch("rot8.runners.enan.enan_launch")
-    def test_optimize_min(self, mock_enan, runner, tmp_path, sample_protocol):
+    def test_optimize_min(self, mock_enan: MagicMock, runner: EnAnRunner, tmp_path: Path, sample_protocol: Path) -> None:
+        """Return the final ensemble path of a minimum optimisation."""
         ensemble = tmp_path / "input.xyz"
         ensemble.write_text("3\nH2O\nH 0 0 0\nH 0 1 0\nO 0 0 1\n")
 
@@ -86,7 +109,8 @@ class TestEnAnRunner:
         assert os.path.exists(out_dir)
 
     @patch("rot8.runners.enan.enan_launch")
-    def test_optimize_ts(self, mock_enan, runner, tmp_path, sample_protocol):
+    def test_optimize_ts(self, mock_enan: MagicMock, runner: EnAnRunner, tmp_path: Path, sample_protocol: Path) -> None:
+        """Write a TS protocol for a TS optimisation."""
         ensemble = tmp_path / "input.xyz"
         ensemble.write_text("3\nH2O\nH 0 0 0\nH 0 1 0\nO 0 0 1\n")
 
@@ -96,7 +120,8 @@ class TestEnAnRunner:
         assert os.path.exists(os.path.join(str(out_dir), "protocol_ts.json"))
 
     @patch("rot8.runners.enan.enan_launch")
-    def test_optimize_frozen(self, mock_enan, runner, tmp_path, sample_protocol):
+    def test_optimize_frozen(self, mock_enan: MagicMock, runner: EnAnRunner, tmp_path: Path, sample_protocol: Path) -> None:
+        """Write a frozen protocol for a frozen optimisation."""
         ensemble = tmp_path / "input.xyz"
         ensemble.write_text("3\nH2O\nH 0 0 0\nH 0 1 0\nO 0 0 1\n")
 
@@ -108,7 +133,8 @@ class TestEnAnRunner:
         assert os.path.exists(os.path.join(str(out_dir), "protocol_frozen.json"))
 
     @patch("rot8.runners.enan.enan_launch.main")
-    def test_sys_argv_restored(self, mock_main, runner, tmp_path, sample_protocol):
+    def test_sys_argv_restored(self, mock_main: MagicMock, runner: EnAnRunner, tmp_path: Path, sample_protocol: Path) -> None:
+        """Restore sys.argv after running EnAn."""
         ensemble = tmp_path / "input.xyz"
         ensemble.write_text("3\nH2O\nH 0 0 0\nH 0 1 0\nO 0 0 1\n")
 
@@ -118,7 +144,8 @@ class TestEnAnRunner:
             assert sys.argv == original_argv
 
     @patch("rot8.runners.enan.run_pca_cli")
-    def test_run_pca(self, mock_pca_cli, runner, tmp_path):
+    def test_run_pca(self, mock_pca_cli: MagicMock, runner: EnAnRunner, tmp_path: Path) -> None:
+        """Combine the ensembles and return the clustered output path."""
         e1 = tmp_path / "ens1.xyz"
         e1.write_text("3\nWAT\nO 0 0 0\nH 0 1 0\nH 0 0 1\n")
         e2 = tmp_path / "ens2.xyz"
@@ -131,8 +158,10 @@ class TestEnAnRunner:
 
 
 class TestBuildFrozenProtocol:
+    """Tests for EnAnRunner._build_frozen_protocol."""
 
-    def test_dihedral_fix_type(self, tmp_path):
+    def test_dihedral_fix_type(self, tmp_path: Path) -> None:
+        """Constrain the whole dihedral with the dihedral fix type."""
         protocol_file = tmp_path / "simple.json"
         protocol_file.write_text(json.dumps({
             "0": {"opt": True}
@@ -144,7 +173,8 @@ class TestBuildFrozenProtocol:
             data = json.load(f)
         assert data["0"]["constraints"] == [[5, 6, 7, 8]]
 
-    def test_atom_fix_type(self, tmp_path):
+    def test_atom_fix_type(self, tmp_path: Path) -> None:
+        """Constrain each dihedral atom with the atom fix type."""
         protocol_file = tmp_path / "simple.json"
         protocol_file.write_text(json.dumps({
             "0": {"opt": True}
@@ -156,7 +186,8 @@ class TestBuildFrozenProtocol:
             data = json.load(f)
         assert data["0"]["constraints"] == [[5], [6], [7], [8]]
 
-    def test_atom_fix_ts_step_no_constraints(self, tmp_path):
+    def test_atom_fix_ts_step_no_constraints(self, tmp_path: Path) -> None:
+        """Leave the TS step unconstrained with the atom fix type."""
         protocol_file = tmp_path / "simple.json"
         protocol_file.write_text(json.dumps({
             "0": {"opt": True}
@@ -168,7 +199,8 @@ class TestBuildFrozenProtocol:
             data = json.load(f)
         assert "constraints" not in data["1"]
 
-    def test_appends_to_existing_constraints_dihedral(self, tmp_path):
+    def test_appends_to_existing_constraints_dihedral(self, tmp_path: Path) -> None:
+        """Append the dihedral to existing constraints."""
         protocol_file = tmp_path / "existing.json"
         protocol_file.write_text(json.dumps({
             "0": {"opt": True, "constraints": [[0, 1, 2, 3]]}
@@ -180,7 +212,8 @@ class TestBuildFrozenProtocol:
             data = json.load(f)
         assert data["0"]["constraints"] == [[0, 1, 2, 3], [4, 5, 6, 7]]
 
-    def test_appends_to_existing_constraints_atom(self, tmp_path):
+    def test_appends_to_existing_constraints_atom(self, tmp_path: Path) -> None:
+        """Append the dihedral atoms to existing constraints."""
         protocol_file = tmp_path / "existing.json"
         protocol_file.write_text(json.dumps({
             "0": {"opt": True, "constraints": [[0, 1, 2, 3]]}
@@ -192,7 +225,8 @@ class TestBuildFrozenProtocol:
             data = json.load(f)
         assert data["0"]["constraints"] == [[0, 1, 2, 3], [4], [5], [6], [7]]
 
-    def test_ts_step_keeps_original_constraints(self, tmp_path):
+    def test_ts_step_keeps_original_constraints(self, tmp_path: Path) -> None:
+        """Keep the original constraints in the TS step."""
         protocol_file = tmp_path / "existing.json"
         protocol_file.write_text(json.dumps({
             "0": {"opt": True, "constraints": [[8, 9, 10, 11]]}
@@ -204,7 +238,8 @@ class TestBuildFrozenProtocol:
             data = json.load(f)
         assert data["1"]["constraints"] == [[8, 9, 10, 11]]
 
-    def test_single_opt_step(self, tmp_path):
+    def test_single_opt_step(self, tmp_path: Path) -> None:
+        """Split one optimisation step into a constrained step and a TS step."""
         protocol_file = tmp_path / "simple.json"
         protocol_file.write_text(json.dumps({
             "0": {
@@ -245,7 +280,8 @@ class TestBuildFrozenProtocol:
         assert "constraints" not in ts_step
         assert "fmax" not in ts_step
 
-    def test_fmax_from_protocol(self, tmp_path):
+    def test_fmax_from_protocol(self, tmp_path: Path) -> None:
+        """Derive constrained-step fmax from the protocol thresholds."""
         protocol_file = tmp_path / "with_fmax.json"
         protocol_file.write_text(json.dumps({
             "0": {"opt": True, "fmax": 0.05},
@@ -265,7 +301,8 @@ class TestBuildFrozenProtocol:
         assert data["4"]["fmax"] == pytest.approx(0.0625)
         assert "fmax" not in data["5"]
 
-    def test_with_non_opt_steps(self, tmp_path, sample_protocol):
+    def test_with_non_opt_steps(self, tmp_path: Path, sample_protocol: Path) -> None:
+        """Give each optimisation step either a TS flag or constraints."""
         dihedral = [0, 1, 2, 3]
         result = EnAnRunner._build_frozen_protocol(
             str(sample_protocol), str(tmp_path), dihedral
@@ -285,7 +322,8 @@ class TestBuildFrozenProtocol:
                 if has_constraint:
                     assert step["constraints"] == [dihedral]
 
-    def test_opt_then_non_opt(self, tmp_path):
+    def test_opt_then_non_opt(self, tmp_path: Path) -> None:
+        """Keep a trailing non-optimisation step after the TS step."""
         protocol_file = tmp_path / "mixed.json"
         protocol_file.write_text(json.dumps({
             "0": {
@@ -321,7 +359,8 @@ class TestBuildFrozenProtocol:
         non_opt = data["2"]
         assert non_opt == {"calculator": "aimnet", "functional": "ABC"}
 
-    def test_non_opt_then_opt_then_non_opt(self, tmp_path):
+    def test_non_opt_then_opt_then_non_opt(self, tmp_path: Path) -> None:
+        """Keep non-optimisation steps around the split optimisation."""
         protocol_file = tmp_path / "non_opt_opt_non_opt.json"
         protocol_file.write_text(json.dumps({
             "0": {
@@ -368,8 +407,15 @@ class TestBuildFrozenProtocol:
 
 
 class TestRot8Runner:
+    """Tests for Rot8Runner."""
+
     @pytest.fixture
-    def base_args(self):
+    def base_args(self) -> MagicMock:
+        """Return CLI arguments for the rot8 runner.
+
+        Returns:
+            A mock namespace with the options Rot8Runner reads.
+        """
         ns = MagicMock()
         ns.engine = "tblite"
         ns.method = "GFN2-xTB"
@@ -387,11 +433,13 @@ class TestRot8Runner:
         return ns
 
     @pytest.fixture
-    def runner(self, base_args):
+    def runner(self, base_args: MagicMock) -> Rot8Runner:
+        """Return a rot8 runner built from ``base_args``."""
         return Rot8Runner(base_args)
 
     @patch("rot8.runners.rot8.run_rotobond")
-    def test_rotate_outputs(self, mock_run, runner, tmp_path):
+    def test_rotate_outputs(self, mock_run: MagicMock, runner: Rot8Runner, tmp_path: Path) -> None:
+        """Return the CI and product ensemble paths."""
         ensemble = tmp_path / "input.xyz"
         ensemble.write_text("3\nH2O\nO 0 0 0\nH 0 1 0\nH 0 0 1\n")
 
@@ -402,7 +450,8 @@ class TestRot8Runner:
         assert "all_Prod_structures.xyz" in prod_path
 
     @patch("rot8.runners.rot8.run_rotobond")
-    def test_sys_argv_restored(self, mock_run, runner, tmp_path):
+    def test_sys_argv_restored(self, mock_run: MagicMock, runner: Rot8Runner, tmp_path: Path) -> None:
+        """Restore sys.argv after running rotobond."""
         ensemble = tmp_path / "input.xyz"
         ensemble.write_text("3\nH2O\nO 0 0 0\nH 0 1 0\nH 0 0 1\n")
 
@@ -416,14 +465,19 @@ class TestRot8Runner:
     @patch("rot8.core.corrector.correct_conformer")
     @patch("rot8.core.dihedral.correct_ensemble_by_dihedral")
     def test_correct_discards_failed_conformer(
-        self, mock_plan, mock_correct, _mock_calc, runner, mock_logger, h2o_atoms, tmp_path
-    ):
+        self, mock_plan: MagicMock, mock_correct: MagicMock, _mock_calc: MagicMock, runner: Rot8Runner, mock_logger: MagicMock, h2o_atoms: Atoms, tmp_path: Path
+    ) -> None:
+        """Drop a conformer whose correction fails and log the error."""
         from ase.io import read
+
         from rot8.core.dihedral import CorrectionPlan
 
         mock_plan.return_value = CorrectionPlan(n_corrected=2, corrections={0: 10.0, 1: 20.0})
 
-        def _correct(atoms, dihedral, angle, calculator=None):
+        def _correct(
+            atoms: Atoms, dihedral: list[int], angle: float, calculator: object | None = None
+        ) -> Atoms:
+            """Fail for the conformer whose correction angle is 20 degrees."""
             if angle == 20.0:
                 raise RuntimeError("calculator crashed")
             return atoms
@@ -440,8 +494,9 @@ class TestRot8Runner:
     @patch("rot8.core.corrector.correct_conformer", side_effect=RuntimeError("boom"))
     @patch("rot8.core.dihedral.correct_ensemble_by_dihedral")
     def test_correct_all_failed_raises(
-        self, mock_plan, _mock_correct, _mock_calc, runner, mock_logger, h2o_atoms, tmp_path
-    ):
+        self, mock_plan: MagicMock, _mock_correct: MagicMock, _mock_calc: MagicMock, runner: Rot8Runner, mock_logger: MagicMock, h2o_atoms: Atoms, tmp_path: Path
+    ) -> None:
+        """Raise when every conformer correction fails."""
         from rot8.core.dihedral import CorrectionPlan
 
         mock_plan.return_value = CorrectionPlan(n_corrected=1, corrections={0: 10.0})

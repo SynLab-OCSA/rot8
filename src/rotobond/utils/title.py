@@ -1,9 +1,9 @@
 """ASCII art title screen and version string for rotobond."""
 
-from importlib.metadata import version
+from importlib.metadata import version as _get_version
 
 github: str = ""
-version: str = version("rot8")
+version: str = _get_version("rot8")
 
 text: str = f"""
 ██████╗  ██████╗ ████████╗ ██████╗ ██████╗  ██████╗ ███╗   ██╗██████╗ 

@@ -1,9 +1,10 @@
+"""ANSI-colored log formatter."""
+
 import logging
-from typing import Optional
 
 
 class ColoredFormatter(logging.Formatter):
-    """Custom formatter that applies ANSI escape codes based on log level.
+    """Formatter that applies ANSI escape codes based on log level.
 
     Color mapping:
         - DEBUG     -> dark gray
@@ -11,6 +12,12 @@ class ColoredFormatter(logging.Formatter):
         - WARNING   -> yellow
         - ERROR     -> red
         - CRITICAL  -> bold red
+
+    Attributes:
+        COLORS: Mapping of log level to ANSI color escape sequence.
+        RESET: ANSI sequence that resets terminal styling.
+        use_colors: Whether ANSI color codes are applied.
+
     """
 
     COLORS = {
@@ -24,16 +31,17 @@ class ColoredFormatter(logging.Formatter):
 
     def __init__(
         self,
-        fmt: Optional[str] = None,
-        datefmt: Optional[str] = None,
+        fmt: str | None = None,
+        datefmt: str | None = None,
         use_colors: bool = True,
     ) -> None:
         """Initialize the ColoredFormatter.
 
         Args:
-            fmt (Optional[str]): Log message format string.
-            datefmt (Optional[str]): Date/time format string.
-            use_colors (bool): If True, apply ANSI color codes.
+            fmt: Log message format string.
+            datefmt: Date/time format string.
+            use_colors: If True, apply ANSI color codes.
+
         """
         super().__init__(fmt, datefmt)
         self.use_colors = use_colors
@@ -42,10 +50,11 @@ class ColoredFormatter(logging.Formatter):
         """Format the log record and wrap it in ANSI color codes.
 
         Args:
-            record (logging.LogRecord): The log record to format.
+            record: The log record to format.
 
         Returns:
-            str: The formatted (and optionally colored) log message.
+            The formatted (and optionally colored) log message.
+
         """
         msg = super().format(record)
 

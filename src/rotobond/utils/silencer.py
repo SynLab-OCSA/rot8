@@ -1,14 +1,20 @@
+"""Silence stdout/stderr of noisy C-level libraries at the file-descriptor level."""
+
 import os
 import sys
 import tempfile
 from contextlib import contextmanager
 from functools import wraps
-from typing import Any, Callable, Generator
+from collections.abc import Callable, Iterator
+from typing import ParamSpec, TypeVar
+
+_P = ParamSpec("_P")
+_R = TypeVar("_R")
 
 
 @contextmanager
-def suppress_stdout_stderr() -> Generator[None, None, None]:
-    """Context manager that redirects stdout and stderr at the OS level.
+def suppress_stdout_stderr() -> Iterator[None]:
+    """Redirect stdout and stderr at the OS level.
 
     Uses :func:`os.dup2` to redirect the underlying file descriptors to an
     ephemeral temporary file, effectively silencing C-level libraries (such as
@@ -16,7 +22,8 @@ def suppress_stdout_stderr() -> Generator[None, None, None]:
     before redirection, and the original descriptors are restored on exit.
 
     Yields:
-        None
+        Control to the ``with`` block while output is redirected.
+
     """
     sys.stdout.flush()
     sys.stderr.flush()
@@ -40,19 +47,21 @@ def suppress_stdout_stderr() -> Generator[None, None, None]:
             os.close(saved_stderr_fd)
 
 
-def silence_calculator(func: Callable[..., Any]) -> Callable[..., Any]:
-    """Decorator that suppresses stdout/stderr during a function call.
+def silence_calculator(func: Callable[_P, _R]) -> Callable[_P, _R]:
+    """Suppress stdout/stderr during a function call.
 
     Useful for wrapping noisy C-level calculators.
 
     Args:
-        func (Callable[..., Any]): The function to wrap.
+        func: The function to wrap.
 
     Returns:
-        Callable[..., Any]: Wrapped function whose output is suppressed.
+        Wrapped function whose output is suppressed.
+
     """
     @wraps(func)
-    def wrapper(*args: Any, **kwargs: Any) -> Any:
+    def wrapper(*args: _P.args, **kwargs: _P.kwargs) -> _R:
+        """Call ``func`` with stdout and stderr silenced."""
         with suppress_stdout_stderr():
             return func(*args, **kwargs)
     return wrapper

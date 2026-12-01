@@ -1,8 +1,8 @@
-from __future__ import annotations
+"""Workflow settings dataclass and discovery of locally available calculator models."""
 
 import argparse
 from dataclasses import dataclass
-from typing import List, Optional
+from typing import Self
 
 from enan_calculators import get_models_dir
 
@@ -30,8 +30,11 @@ class WorkflowSettings:
         task: FAIRChem/UMA task or MACE head, or None for the model default.
         extend: Whether to upsample the NEB path with additional
             interpolated images.
+        path_method: Path search strategy ("scan", "neb" or "gsm").
+
     """
-    dihedral_indices: List[int]
+
+    dihedral_indices: list[int]
     angle: float
     n_images: int = 6
     charge: int = 0
@@ -40,15 +43,15 @@ class WorkflowSettings:
     fmax: float = 0.05
     fmax_ci: float = 0.15
     fmax_prerelax: float = 0.50
-    solvent: Optional[str] = None
+    solvent: str | None = None
     engine: str = "aimnet"
-    task: Optional[str] = None
+    task: str | None = None
     extend: bool = False
     path_method: str = "neb"  # "scan" | "neb" | "gsm"
 
     @classmethod
-    def from_args(cls, args: argparse.Namespace) -> 'WorkflowSettings':
-        """Creates a WorkflowSettings instance from an argparse Namespace.
+    def from_args(cls, args: argparse.Namespace) -> Self:
+        """Create a WorkflowSettings instance from an argparse Namespace.
 
         Only extracts keys that match dataclass field names, ignoring extra
         arguments.
@@ -58,14 +61,15 @@ class WorkflowSettings:
 
         Returns:
             A new WorkflowSettings instance.
+
         """
         valid_keys = cls.__dataclass_fields__.keys()
         kwargs = {k: v for k, v in vars(args).items() if k in valid_keys}
         return cls(**kwargs)
 
 
-def get_dynamic_methods() -> dict:
-    """Scans the EnAn models directory to find available model weights.
+def get_dynamic_methods() -> dict[str, list[str]]:
+    """Scan the EnAn models directory to find available model weights.
 
     The directory is the one ``enan_calculators`` loads from
     (``$ENAN_MODELS_DIR``, ``$ROT8_MODELS_DIR`` or ``~/.ensemble_analyzer/models``).
@@ -74,6 +78,7 @@ def get_dynamic_methods() -> dict:
 
     Returns:
         Dict of engine -> list of method names.
+
     """
     methods = {"tblite": ["GFN1-xTB", "GFN2-xTB", "IPEA1-xTB"]}
 

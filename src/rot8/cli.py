@@ -1,3 +1,5 @@
+"""Command-line argument parser of the ``rot8`` orchestrator."""
+
 import argparse
 import sys
 # WARNING: private API from ensemble_analyzer — fragile across updates
@@ -7,11 +9,12 @@ from ensemble_analyzer._parser_arguments import print_help_protocol, print_help_
 def parse_arguments() -> argparse.Namespace:
     """Parse command-line arguments for the rot8 orchestrator.
 
-    Args:
-        (none — reads from sys.argv)
+    Arguments are read from ``sys.argv``. The protocol and threshold help
+    flags print their ensemble-analyzer help pages before parsing.
 
     Returns:
-        argparse.Namespace with all parsed arguments.
+        Namespace with all parsed arguments.
+
     """
     parser = argparse.ArgumentParser(
         description="Workflow Orchestrator for EnAn and Rot8",

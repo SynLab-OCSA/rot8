@@ -1,9 +1,10 @@
-from __future__ import annotations
+"""Constrained BFGS geometry optimization."""
+
+from typing import cast
 
 from ase import Atoms
 from ase.optimize import BFGS
 from ase.constraints import FixAtoms, FixBondLengths
-from typing import List, Optional, Set, Tuple
 
 from rotobond.utils.silencer import silence_calculator
 from rotobond.core.topology import get_chemical_bonds
@@ -11,18 +12,24 @@ from rotobond.logger.logger import Logger
 
 
 class OptimizationManager:
-    """Manages geometry optimization with optional topological constraints.
+    """Manager for geometry optimization with optional topological constraints.
 
     Applies FixAtoms and FixBondLengths constraints based on a constraint
     configuration list, then runs BFGS optimization.
+
+    Attributes:
+        logger: Application logger.
+        fmax: Default force convergence threshold (eV/Ang).
+
     """
 
     def __init__(self, logger: Logger, fmax: float = 0.1) -> None:
-        """Initializes the optimization manager.
+        """Initialize the optimization manager.
 
         Args:
             logger: The application logger instance.
             fmax: Maximum force threshold for convergence (eV/Ang).
+
         """
         self.logger = logger
         self.fmax = fmax
@@ -32,13 +39,13 @@ class OptimizationManager:
         self,
         atoms: Atoms,
         label: str,
-        constraints_config: Optional[List[List[int]]] = None,
+        constraints_config: list[list[int]] | None = None,
         maxstep: int = 500,
         spatial_maxstep: float = 0.2,
-        initial_topology: Optional[Set[Tuple[int, int]]] = None,
-        fmax: Optional[float] = None,
+        initial_topology: set[tuple[int, int]] | None = None,
+        fmax: float | None = None,
     ) -> Atoms:
-        """Executes a BFGS geometry optimization with optional constraints.
+        """Execute a BFGS geometry optimization with optional constraints.
 
         Parses the constraint configuration into FixAtoms (single-element
         entries) and FixBondLengths (two-element entries), applies them,
@@ -59,18 +66,21 @@ class OptimizationManager:
 
         Returns:
             The optimized structure.
+
         """
         self.logger.opt_start(label)
 
-        opt_atoms = atoms.copy()
+        opt_atoms: Atoms = atoms.copy()
         opt_atoms.calc = atoms.calc
 
         if initial_topology is None:
-            initial_topology = set(tuple(sorted(b)) for b in get_chemical_bonds(opt_atoms))
+            initial_topology = cast(
+                set[tuple[int, int]], set(tuple(sorted(b)) for b in get_chemical_bonds(opt_atoms))
+            )
 
         if constraints_config:
-            atoms_to_freeze: List[int] = []
-            bonds_to_freeze: List[List[int]] = []
+            atoms_to_freeze: list[int] = []
+            bonds_to_freeze: list[list[int]] = []
 
             for item in constraints_config:
                 if len(item) == 1:
@@ -78,7 +88,7 @@ class OptimizationManager:
                 elif len(item) == 2:
                     bonds_to_freeze.append(item)
 
-            cons = []
+            cons: list[FixAtoms | FixBondLengths] = []
 
             if atoms_to_freeze:
                 cons.append(FixAtoms(indices=atoms_to_freeze))

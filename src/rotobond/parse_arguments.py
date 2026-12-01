@@ -1,9 +1,11 @@
+"""Command-line argument parsing and validation for rotobond."""
+
 import argparse
-from typing import Dict, List, Optional
+
 from rotobond.managers.config import get_dynamic_methods
 
 
-def _engine_help(valid_methods: Dict[str, List[str]]) -> str:
+def _engine_help(valid_methods: dict[str, list[str]]) -> str:
     """Build the ``--engine`` help text from the locally available models."""
     help_str = "Calculator engine to use. Supported engines and methods:\n"
     for engine, methods in valid_methods.items():
@@ -18,23 +20,24 @@ def _engine_help(valid_methods: Dict[str, List[str]]) -> str:
 def validate_arguments(
     parser: argparse.ArgumentParser,
     args: argparse.Namespace,
-    valid_methods: Optional[Dict[str, List[str]]] = None,
+    valid_methods: dict[str, list[str]] | None = None,
 ) -> argparse.Namespace:
     """Validate parsed command-line arguments for consistency.
 
     Checks that the selected method is compatible with the chosen engine.
 
     Args:
-        parser (argparse.ArgumentParser): The argument parser instance.
-        args (argparse.Namespace): The parsed arguments.
-        valid_methods (Optional[Dict[str, List[str]]]): Engine -> methods map.
+        parser: The argument parser instance.
+        args: The parsed arguments.
+        valid_methods: Engine -> methods map.
             Scanned from the models directory when omitted.
 
     Returns:
-        argparse.Namespace: The validated arguments.
+        The validated arguments.
 
     Raises:
         SystemExit: If the method is not available for the chosen engine.
+
     """
     if valid_methods is None:
         valid_methods = get_dynamic_methods()
@@ -60,7 +63,8 @@ def parse_arguments() -> argparse.Namespace:
     chemical system, calculator, and hardware.
 
     Returns:
-        argparse.Namespace: The parsed and validated arguments.
+        The parsed and validated arguments.
+
     """
     valid_methods = get_dynamic_methods()
 

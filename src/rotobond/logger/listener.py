@@ -1,8 +1,9 @@
+"""Queue listener that writes log records from worker processes to a file."""
+
 import sys
 import logging
-from multiprocessing import Queue
+from multiprocessing.queues import Queue
 from rotobond.logger.create_log import create_logger
-from typing import Optional
 
 
 def log_listener_worker(log_queue: Queue, filepath: str) -> None:
@@ -13,9 +14,10 @@ def log_listener_worker(log_queue: Queue, filepath: str) -> None:
     multiprocessing logging shutdown pattern.
 
     Args:
-        log_queue (Queue): Shared :class:`multiprocessing.Queue` from which
+        log_queue: Shared :class:`multiprocessing.Queue` from which
             :class:`logging.LogRecord` objects are consumed.
-        filepath (str): Path to the output log file.
+        filepath: Path to the output log file.
+
     """
     master_logger = create_logger(
         logger_name="ROT8_MASTER",
@@ -27,7 +29,7 @@ def log_listener_worker(log_queue: Queue, filepath: str) -> None:
 
     while True:
         try:
-            record: Optional[logging.LogRecord] = log_queue.get()
+            record: logging.LogRecord | None = log_queue.get()
             if record is None:
                 break
             master_logger.handle(record)

@@ -1,3 +1,5 @@
+"""Core workflow components: orchestrator, dihedral checks and corrections."""
+
 from rot8.core.orchestrator import Orchestrator
 from rot8.core.dihedral import (
     filter_ensemble_by_dihedral,

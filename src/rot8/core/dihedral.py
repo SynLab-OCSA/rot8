@@ -1,7 +1,8 @@
+"""Dihedral analysis of conformer ensembles: hybridization, clustering, filtering and correction plans."""
+
 import math
 import os
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 from ase import Atoms
@@ -23,6 +24,7 @@ def _main_group(z: int) -> int:
     Returns:
         Group number 1-18 for main-group elements, 0 for transition metals,
         lanthanides, actinides, or unknown elements.
+
     """
     if z <= 0:
         return 0
@@ -41,7 +43,7 @@ def _main_group(z: int) -> int:
 
 
 def _steric_number(element: str, n_bonds: int) -> int:
-    """Steric number of a main-group element given its sigma bond count.
+    """Return the steric number of a main-group element given its sigma bond count.
 
     Accounts for VSEPR lone pairs on groups 15-17, capped at 4 sigma bonds
     to handle hypervalent species (e.g. S in SF6 returns 6, not 8).
@@ -52,6 +54,7 @@ def _steric_number(element: str, n_bonds: int) -> int:
 
     Returns:
         Steric number (sigma bonds + lone pairs).
+
     """
     group = _main_group(atomic_numbers.get(element, 6))
 
@@ -76,6 +79,9 @@ class DihedralCheckResult:
         diffs: Signed differences from the reference dihedral.
         n_clusters: Number of dihedral clusters detected.
         clusters: Dihedral values grouped by cluster.
+        dih_norm: Dihedral angles normalized to [0, 360).
+        mean_dih: Circular mean of the primary cluster in degrees.
+        before_filter: Indices of the primary cluster before tolerance filtering.
         n_kept: Number of conformers kept within tolerance.
         n_removed: Number of conformers removed outside tolerance.
         keep_idx: Indices of conformers that passed the filter.
@@ -83,21 +89,22 @@ class DihedralCheckResult:
         all_filtered: Whether all conformers were filtered out.
         multi_cluster: Whether multiple dihedral clusters were found.
         skipped: Whether the check was skipped (ensemble too small).
+
     """
 
     hybrid: str = ""
     tolerance: float = 0.0
-    dihedrals: List[float] = field(default_factory=list)
-    diffs: List[float] = field(default_factory=list)
+    dihedrals: list[float] = field(default_factory=list)
+    diffs: list[float] = field(default_factory=list)
     n_clusters: int = 0
-    clusters: List[List[float]] = field(default_factory=list)
-    dih_norm: List[float] = field(default_factory=list)
+    clusters: list[list[float]] = field(default_factory=list)
+    dih_norm: list[float] = field(default_factory=list)
     mean_dih: float = 0.0
-    before_filter: List[int] = field(default_factory=list)
+    before_filter: list[int] = field(default_factory=list)
     n_kept: int = 0
     n_removed: int = 0
-    keep_idx: List[int] = field(default_factory=list)
-    filtered_path: Optional[str] = None
+    keep_idx: list[int] = field(default_factory=list)
+    filtered_path: str | None = None
     all_filtered: bool = False
     multi_cluster: bool = False
     skipped: bool = False
@@ -119,22 +126,23 @@ class CorrectionPlan:
         corrections: Mapping from conformer index to correction angle.
         reference_dihedral: Reference dihedral angle used for corrections.
         skipped: Whether the plan was skipped (ensemble too small).
+
     """
 
     hybrid: str = ""
     tolerance: float = 0.0
-    dihedrals: List[float] = field(default_factory=list)
-    diffs: List[float] = field(default_factory=list)
+    dihedrals: list[float] = field(default_factory=list)
+    diffs: list[float] = field(default_factory=list)
     n_clusters: int = 0
-    clusters: List[List[float]] = field(default_factory=list)
+    clusters: list[list[float]] = field(default_factory=list)
     n_kept: int = 0
     n_corrected: int = 0
-    corrections: Dict[int, float] = field(default_factory=dict)
+    corrections: dict[int, float] = field(default_factory=dict)
     reference_dihedral: float = 0.0
     skipped: bool = False
 
 
-def _get_neighbors(atoms: Atoms, idx: int) -> List[int]:
+def _get_neighbors(atoms: Atoms, idx: int) -> list[int]:
     """Return the bonded neighbor indices for an atom.
 
     Uses natural cutoffs with a 1.15 multiplier.
@@ -145,6 +153,7 @@ def _get_neighbors(atoms: Atoms, idx: int) -> List[int]:
 
     Returns:
         List of indices of neighboring atoms within bonding distance.
+
     """
     cutoffs = natural_cutoffs(atoms, mult=1.15)
     pos = atoms.positions
@@ -152,7 +161,7 @@ def _get_neighbors(atoms: Atoms, idx: int) -> List[int]:
             and np.linalg.norm(pos[idx] - pos[i]) < cutoffs[idx] + cutoffs[i]]
 
 
-def neighbor_lists(atoms: Atoms) -> List[List[int]]:
+def neighbor_lists(atoms: Atoms) -> list[list[int]]:
     """Return the bonded neighbors of every atom (same rule as :func:`_get_neighbors`).
 
     Args:
@@ -160,6 +169,7 @@ def neighbor_lists(atoms: Atoms) -> List[List[int]]:
 
     Returns:
         One list of neighbor indices per atom.
+
     """
     cut = np.array(natural_cutoffs(atoms, mult=1.15))
     pos = atoms.positions
@@ -180,6 +190,7 @@ def _count_neighbors(atoms: Atoms, idx: int) -> int:
 
     Returns:
         Number of neighboring atoms within bonding distance.
+
     """
     return len(_get_neighbors(atoms, idx))
 
@@ -199,6 +210,7 @@ def _is_planar(atoms: Atoms, idx: int) -> bool:
 
     Returns:
         True if the atom is planar.
+
     """
     bonded = _get_neighbors(atoms, idx)
     if len(bonded) != 3:
@@ -207,7 +219,7 @@ def _is_planar(atoms: Atoms, idx: int) -> bool:
     pos = atoms.positions
     c = pos[idx]
     v = [pos[n] - c for n in bonded]
-    angles = []
+    angles: list[float] = []
     for i, j in [(0, 1), (0, 2), (1, 2)]:
         cos_a = np.dot(v[i], v[j]) / (np.linalg.norm(v[i]) * np.linalg.norm(v[j]) + 1e-10)
         angles.append(np.degrees(np.arccos(np.clip(cos_a, -1.0, 1.0))))
@@ -215,7 +227,7 @@ def _is_planar(atoms: Atoms, idx: int) -> bool:
     return abs(sum(angles) - 360.0) < 5.0
 
 
-def _classify_hybridization(atoms: Atoms, j: int, k: int) -> Tuple[str, float, float]:
+def _classify_hybridization(atoms: Atoms, j: int, k: int) -> tuple[str, float, float]:
     """Classify the hybridization of a central bond.
 
     Computes the steric number of atoms *j* and *k* via VSEPR
@@ -238,6 +250,7 @@ def _classify_hybridization(atoms: Atoms, j: int, k: int) -> Tuple[str, float, f
         The hybridization label is a string like ``"sp3-sp3"``,
         tolerance is the dihedral tolerance in degrees, and angle_step
         is the recommended rotation step in degrees.
+
     """
     sn_j = _steric_number(atoms[j].symbol, _count_neighbors(atoms, j))
     sn_k = _steric_number(atoms[k].symbol, _count_neighbors(atoms, k))
@@ -260,7 +273,7 @@ def _classify_hybridization(atoms: Atoms, j: int, k: int) -> Tuple[str, float, f
         return "sp3-sp3", 60.0, 120.0
 
 
-def _compute_dihedrals(atoms_list: List[Atoms], indices: List[int]) -> List[float]:
+def _compute_dihedrals(atoms_list: list[Atoms], indices: list[int]) -> list[float]:
     """Compute the dihedral angle for a list of ASE Atoms objects.
 
     Args:
@@ -269,12 +282,13 @@ def _compute_dihedrals(atoms_list: List[Atoms], indices: List[int]) -> List[floa
 
     Returns:
         List of dihedral angles in degrees.
+
     """
     i, j, k, l = indices
     return [atoms.get_dihedral(i, j, k, l) for atoms in atoms_list]
 
 
-def _circular_mean(angles_deg: List[float]) -> float:
+def _circular_mean(angles_deg: list[float]) -> float:
     """Compute the circular mean of a list of angles in degrees.
 
     Args:
@@ -282,6 +296,7 @@ def _circular_mean(angles_deg: List[float]) -> float:
 
     Returns:
         Circular mean in degrees, normalized to [0, 360).
+
     """
     sin_sum = sum(math.sin(math.radians(d)) for d in angles_deg)
     cos_sum = sum(math.cos(math.radians(d)) for d in angles_deg)
@@ -297,11 +312,12 @@ def _signed_diff(a: float, ref: float) -> float:
 
     Returns:
         Signed difference in degrees in the range (-180, 180].
+
     """
     return (a - ref + 180) % 360 - 180
 
 
-def _cluster_angles(angles: List[float], tolerance: float) -> Tuple[List[List[int]], List[List[float]]]:
+def _cluster_angles(angles: list[float], tolerance: float) -> tuple[list[list[int]], list[list[float]]]:
     """Cluster dihedral angles by proximity with circular wrap handling.
 
     Args:
@@ -312,6 +328,7 @@ def _cluster_angles(angles: List[float], tolerance: float) -> Tuple[List[List[in
         Tuple of (cluster_indices, cluster_values), where cluster_indices
         are the original indices in each cluster and cluster_values are the
         corresponding angle values.
+
     """
     n = len(angles)
     if n == 0:
@@ -337,21 +354,21 @@ def _cluster_angles(angles: List[float], tolerance: float) -> Tuple[List[List[in
             labels = [0 if l == labels[-1] else l for l in labels]
             n_clusters = len(set(labels))
 
-    cluster_idx: List[List[int]] = [[] for _ in range(n_clusters)]
+    cluster_idx: list[list[int]] = [[] for _ in range(n_clusters)]
     for pos, orig in enumerate(orig_idx):
         cluster_idx[labels[pos]].append(orig)
 
-    cluster_vals: List[List[float]] = [
+    cluster_vals: list[list[float]] = [
         [angles[idx] for idx in cl] for cl in cluster_idx
     ]
     return cluster_idx, cluster_vals
 
 
 def _filter_keep(
-    dih_norm: List[float],
-    keep_candidates: List[int],
+    dih_norm: list[float],
+    keep_candidates: list[int],
     tolerance: float,
-) -> Tuple[List[int], List[float]]:
+) -> tuple[list[int], list[float]]:
     """Filter conformer indices by dihedral tolerance around the circular mean.
 
     Args:
@@ -363,6 +380,7 @@ def _filter_keep(
         Tuple of (kept_indices, signed_diffs) where kept_indices are the
         conformer indices within tolerance and signed_diffs are the
         deviations from the mean for all candidates.
+
     """
     cluster_norm = [dih_norm[i] for i in keep_candidates]
     mean_dih = _circular_mean(cluster_norm)
@@ -372,10 +390,22 @@ def _filter_keep(
 
 
 def _analyze_dihedrals(
-    atoms_list: List[Atoms],
-    dihedral_indices: List[int],
+    atoms_list: list[Atoms],
+    dihedral_indices: list[int],
 ) -> DihedralCheckResult:
     """Perform a complete dihedral analysis on an ensemble.
+
+    Classifies the central bond of the first conformer, clusters the
+    dihedrals and keeps the cluster containing the first conformer.
+
+    Args:
+        atoms_list: List of ASE Atoms objects.
+        dihedral_indices: Four atom indices [i, j, k, l] defining the dihedral.
+
+    Returns:
+        Analysis result; ``n_removed``, ``all_filtered`` and
+        ``multi_cluster`` are left at their defaults.
+
     """
     i, j, k, l = dihedral_indices
     hybrid, tolerance, _ = _classify_hybridization(atoms_list[0], j, k)
@@ -404,8 +434,8 @@ def _analyze_dihedrals(
 
 
 def filter_ensemble_by_dihedral(
-    atoms_list: List[Atoms],
-    dihedral_indices: List[int],
+    atoms_list: list[Atoms],
+    dihedral_indices: list[int],
     out_path: str = "filtered_ensemble.xyz",
 ) -> DihedralCheckResult:
     """Filter an ensemble by dihedral angle consistency.
@@ -420,6 +450,7 @@ def filter_ensemble_by_dihedral(
 
     Returns:
         DihedralCheckResult with filtering statistics and the output path.
+
     """
     n = len(atoms_list)
     result = DihedralCheckResult()
@@ -444,8 +475,8 @@ def filter_ensemble_by_dihedral(
 
 
 def correct_ensemble_by_dihedral(
-    atoms_list: List[Atoms],
-    dihedral_indices: List[int],
+    atoms_list: list[Atoms],
+    dihedral_indices: list[int],
 ) -> CorrectionPlan:
     """Generate a correction plan for dihedral angles in an ensemble.
 
@@ -460,6 +491,7 @@ def correct_ensemble_by_dihedral(
     Returns:
         CorrectionPlan with correction angles for each out-of-tolerance
         conformer.
+
     """
     plan = CorrectionPlan()
     n = len(atoms_list)
@@ -485,7 +517,7 @@ def correct_ensemble_by_dihedral(
     else:
         corr_angle = 180.0
 
-    corrections = {}
+    corrections: dict[int, float] = {}
     for i in range(n):
         if i not in a.keep_idx:
             delta = _signed_diff(a.dihedrals[i], a.mean_dih)

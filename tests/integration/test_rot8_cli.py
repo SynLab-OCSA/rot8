@@ -1,15 +1,21 @@
+"""Integration tests for the rotobond command-line runner."""
+
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 
 class TestRot8CLI:
+    """Tests for rotobond.cli.run."""
+
     @patch("rotobond.cli.read")
     @patch("rotobond.cli.Rot8Workflow")
     @patch("rotobond.cli.create_logger")
     def test_run_valid(
-        self, mock_create_logger, mock_workflow_cls, mock_read, tmp_path
-    ):
+        self, mock_create_logger: MagicMock, mock_workflow_cls: MagicMock, mock_read: MagicMock, tmp_path: Path
+    ) -> None:
+        """Return success and one valid result for a readable input file."""
         mock_atom = MagicMock()
         mock_read.return_value = [mock_atom]
 
@@ -48,7 +54,8 @@ class TestRot8CLI:
         assert success is True
         assert len(valid_data) == 1
 
-    def test_run_with_missing_file(self):
+    def test_run_with_missing_file(self) -> None:
+        """Exit when the input file does not exist."""
         import argparse
         ns = argparse.Namespace(
             input_file="/nonexistent/file.xyz",

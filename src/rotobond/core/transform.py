@@ -1,19 +1,19 @@
-from __future__ import annotations
+"""Geometry transformations applied to molecular fragments."""
 
 import numpy as np
+import numpy.typing as npt
 from ase import Atoms
-from typing import List
 from rotobond.logger.logger import Logger
 
 
 def apply_rodrigues_rotation(
     atoms: Atoms,
-    indices: List[int],
-    mask: List[int],
+    indices: list[int],
+    mask: list[int],
     angle_deg: float,
     logger: Logger
-) -> np.ndarray:
-    """Applies Rodrigues' rotation formula to rotate a molecular fragment.
+) -> npt.NDArray[np.float64]:
+    """Apply Rodrigues' rotation formula to rotate a molecular fragment.
 
     Rotates the atoms specified by `mask` around the axis defined by the
     vector from `indices[1]` to `indices[2]` by the given angle.
@@ -27,8 +27,9 @@ def apply_rodrigues_rotation(
 
     Returns:
         Updated positions array with the fragment rotated.
+
     """
-    positions = atoms.get_positions().copy()
+    positions: npt.NDArray[np.float64] = atoms.get_positions().copy()
     if not mask:
         logger.geom_empty_mask()
         return positions

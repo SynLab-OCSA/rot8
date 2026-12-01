@@ -1,13 +1,11 @@
 """TS validation + report generation for rot8 TS checkpoint directories."""
 
-from __future__ import annotations
-
 import argparse
 import contextlib
 import glob
 import os
 import sys
-from typing import List
+from typing import TypedDict
 
 from rot8.analysis.report import (
     DEFAULT_ALPHA, DEFAULT_CUT_OFF, DEFAULT_PRESSURE, DEFAULT_TEMP,
@@ -18,8 +16,22 @@ from rot8.analysis.ts_checker import TSChecker, collect_gs_dihedrals
 from rot8.analysis.ts_movie import process_ts_dir
 
 
+class TSCheckKwargs(TypedDict):
+    """TS-check criteria forwarded to :class:`~rot8.analysis.ts_checker.TSChecker`."""
+
+    torsional_threshold: float | None
+    require_dominant: bool
+    max_imag: int | None
+    dgs_min: float
+
+
 def add_ts_check_arguments(parser: argparse._ActionsContainer) -> None:
-    """TS-check criteria shared by ``rot8`` and ``rot8_tscheck``."""
+    """Add the TS-check options shared by ``rot8`` and ``rot8_tscheck``.
+
+    Args:
+        parser: Parser or argument group receiving the options.
+
+    """
     parser.add_argument("--no-dominance", action="store_false", dest="require_dominant",
                         help="Keep TS whose imaginary mode twists another bond more than j-k "
                              "(default: such TS are excluded)")
@@ -31,8 +43,18 @@ def add_ts_check_arguments(parser: argparse._ActionsContainer) -> None:
                              f"GS conformer (default: {TSChecker.DGS_MIN:g}; 0 disables the check)")
 
 
-def ts_check_kwargs(args: argparse.Namespace) -> dict:
-    """TSChecker keyword arguments from parsed options (defaults when absent)."""
+def ts_check_kwargs(args: argparse.Namespace) -> TSCheckKwargs:
+    """Build TSChecker keyword arguments from parsed options.
+
+    Options missing from ``args`` fall back to the TSChecker defaults.
+
+    Args:
+        args: Parsed command-line arguments.
+
+    Returns:
+        Keyword arguments for :class:`~rot8.analysis.ts_checker.TSChecker`.
+
+    """
     return {
         "torsional_threshold": getattr(args, "torsional_threshold", None),
         "require_dominant": getattr(args, "require_dominant", True),
@@ -42,6 +64,7 @@ def ts_check_kwargs(args: argparse.Namespace) -> dict:
 
 
 def main() -> None:
+    """Run the ``rot8_tscheck`` command-line program."""
     ap = argparse.ArgumentParser(
         description="Re-run TS displacement validation + generate GS/TS report."
     )
@@ -86,6 +109,11 @@ def _reproject_legacy_frequencies(workdir: str, args: argparse.Namespace) -> Non
 
     Applies to every GS/TS checkpoint so that TS - GS barriers stay consistent.
     Checkpoints already written by the projecting EnAn are left untouched.
+
+    Args:
+        workdir: Path to the rot8 working directory.
+        args: Parsed options providing the thermochemistry settings.
+
     """
     for d in sorted(glob.glob(os.path.join(workdir, "step_*"))):
         ckpt = os.path.join(d, "checkpoint.json")
@@ -101,10 +129,16 @@ def _reproject_legacy_frequencies(workdir: str, args: argparse.Namespace) -> Non
 
 
 def _run(args: argparse.Namespace) -> None:
-    workdir = os.path.abspath(args.workdir)
-    dihedral: List[int] = list(args.dihedral)
+    """Validate every TS directory, write imaginary-mode movies and the GS/TS report.
 
-    ts_dirs: List[str] = []
+    Args:
+        args: Parsed ``rot8_tscheck`` options.
+
+    """
+    workdir = os.path.abspath(args.workdir)
+    dihedral: list[int] = list(args.dihedral)
+
+    ts_dirs: list[str] = []
     for d in sorted(glob.glob(os.path.join(workdir, "step_*"))):
         basename = os.path.basename(d)
         if basename.endswith("_TS") and os.path.isfile(os.path.join(d, "checkpoint.json")):

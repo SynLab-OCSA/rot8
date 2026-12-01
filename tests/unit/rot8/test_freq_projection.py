@@ -1,10 +1,14 @@
+"""Tests for re-projecting legacy unprojected frequencies out of checkpoints."""
+
 import json
 import os
+from pathlib import Path
+from typing import Any
+from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
-from ase import units
-
+from ase import Atoms, units
 from ensemble_analyzer.mode_analysis import project_hessian, rigid_body_basis
 
 from rot8.analysis.freq_projection import (
@@ -17,15 +21,32 @@ from rot8.analysis.freq_projection import (
 from rot8.analysis.thermo import recompute_energy_record
 
 
-def _eig_to_cm(w2):
-    return _HESSIAN_TO_EV * np.sqrt(np.abs(w2)) * np.sign(w2) / units.invcm
+def _eig_to_cm(w2: np.ndarray) -> np.ndarray:
+    """Convert mass-weighted Hessian eigenvalues to signed wavenumbers.
+
+    Args:
+        w2: Eigenvalues of the mass-weighted Hessian.
+
+    Returns:
+        Frequencies in cm^-1, negative for imaginary modes.
+    """
+    freqs: np.ndarray = _HESSIAN_TO_EV * np.sqrt(np.abs(w2)) * np.sign(w2) / units.invcm
+    return freqs
 
 
-def _legacy_data(atoms, seed=0, imaginary=False):
+def _legacy_data(
+    atoms: Atoms, seed: int = 0, imaginary: bool = False
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Build a Cartesian Hessian with rigid-body contamination.
 
-    Returns the Cartesian Hessian plus the legacy (3N, unprojected) Freq and
-    NormalModes, as old EnAn/ASE would have stored them.
+    Args:
+        atoms: Molecule whose masses and positions define the rigid-body basis.
+        seed: Seed of the random generator for the internal spectrum.
+        imaginary: Whether the lowest internal mode is imaginary.
+
+    Returns:
+        The Cartesian Hessian plus the legacy (3N, unprojected) Freq and
+        NormalModes, as old EnAn/ASE would have stored them.
     """
     rng = np.random.default_rng(seed)
     n = len(atoms)
@@ -57,7 +78,16 @@ def _legacy_data(atoms, seed=0, imaginary=False):
     return hessian, freqs, modes
 
 
-def _conf(atoms, energies):
+def _conf(atoms: Atoms, energies: dict[str, Any]) -> dict[str, Any]:
+    """Build an active checkpoint conformer from an Atoms object.
+
+    Args:
+        atoms: Geometry of the conformer.
+        energies: Energies section of the conformer.
+
+    Returns:
+        The conformer as stored in ``checkpoint.json``.
+    """
     return {
         "number": 1,
         "active": True,
@@ -68,24 +98,32 @@ def _conf(atoms, energies):
 
 
 class TestIsUnprojected:
-    def test_legacy_record(self, ethanol_atoms):
+    """Tests for is_unprojected."""
+
+    def test_legacy_record(self, ethanol_atoms: Atoms) -> None:
+        """Flag a 3N-mode legacy record as unprojected."""
         _, freqs, modes = _legacy_data(ethanol_atoms)
         rec = {"Freq": freqs.tolist(), "NormalModes": modes.tolist()}
         assert is_unprojected(rec, len(ethanol_atoms))
 
-    def test_projected_record(self, ethanol_atoms):
+    def test_projected_record(self, ethanol_atoms: Atoms) -> None:
+        """Do not flag an already projected record."""
         hessian, _, _ = _legacy_data(ethanol_atoms)
         f, m = project_hessian(hessian, ethanol_atoms.get_masses(), ethanol_atoms.get_positions())
         rec = {"Freq": f.tolist(), "NormalModes": m.tolist()}
         assert not is_unprojected(rec, len(ethanol_atoms))
 
-    def test_missing_modes(self):
+    def test_missing_modes(self) -> None:
+        """Do not flag a record without normal modes."""
         assert not is_unprojected({"Freq": [1.0] * 9}, 3)
 
 
 class TestReprojectRecord:
+    """Tests for reproject_record."""
+
     @pytest.mark.parametrize("imaginary", [False, True])
-    def test_matches_enan_projection(self, ethanol_atoms, imaginary):
+    def test_matches_enan_projection(self, ethanol_atoms: Atoms, imaginary: bool) -> None:
+        """Reproduce the EnAn projection and drop spurious rigid-body modes."""
         hessian, freqs, modes = _legacy_data(ethanol_atoms, imaginary=imaginary)
         ref_f, _ = project_hessian(hessian, ethanol_atoms.get_masses(),
                                    ethanol_atoms.get_positions())
@@ -101,7 +139,8 @@ class TestReprojectRecord:
         assert np.min(np.abs(rec["Freq"])) > 200
         assert (np.array(rec["Freq"]) < 0).sum() == int(imaginary)
 
-    def test_projected_record_untouched(self, ethanol_atoms):
+    def test_projected_record_untouched(self, ethanol_atoms: Atoms) -> None:
+        """Leave an already projected record unchanged."""
         hessian, _, _ = _legacy_data(ethanol_atoms)
         f, m = project_hessian(hessian, ethanol_atoms.get_masses(), ethanol_atoms.get_positions())
         rec = {"Freq": f.tolist(), "NormalModes": m.tolist()}
@@ -109,7 +148,8 @@ class TestReprojectRecord:
         assert not reproject_record(rec, _conf(ethanol_atoms, {}))
         assert json.dumps(rec) == before
 
-    def test_non_orthonormal_modes_rejected(self, ethanol_atoms, mock_logger):
+    def test_non_orthonormal_modes_rejected(self, ethanol_atoms: Atoms, mock_logger: MagicMock) -> None:
+        """Reject non-orthonormal modes with a warning and keep the record."""
         _, freqs, modes = _legacy_data(ethanol_atoms)
         rec = {"Freq": freqs.tolist(), "NormalModes": (modes * 2.0).tolist()}
         assert not reproject_record(rec, _conf(ethanol_atoms, {}), logger=mock_logger)
@@ -118,7 +158,10 @@ class TestReprojectRecord:
 
 
 class TestReprojectConformer:
-    def test_recomputes_qrrho_and_propagates_to_sp(self, ethanol_atoms):
+    """Tests for reproject_conformer."""
+
+    def test_recomputes_qrrho_and_propagates_to_sp(self, ethanol_atoms: Atoms) -> None:
+        """Recompute thermochemistry and propagate it to the following SP step."""
         hessian, freqs, modes = _legacy_data(ethanol_atoms)
         E_opt, E_sp = -150.0, -150.2
         legacy = {"E": E_opt, "Freq": freqs.tolist(), "NormalModes": modes.tolist()}
@@ -141,7 +184,8 @@ class TestReprojectConformer:
         assert sp["G"] == pytest.approx(E_sp + ref["G_E"])
         assert sp["zpve"] == pytest.approx(ref["zpve"])
 
-    def test_sp_after_other_freq_step_not_overwritten(self, ethanol_atoms):
+    def test_sp_after_other_freq_step_not_overwritten(self, ethanol_atoms: Atoms) -> None:
+        """Keep SP corrections that follow a different frequency step."""
         hessian, freqs, modes = _legacy_data(ethanol_atoms)
         f, m = project_hessian(hessian, ethanol_atoms.get_masses(), ethanol_atoms.get_positions())
         legacy = {"E": -150.0, "Freq": freqs.tolist(), "NormalModes": modes.tolist()}
@@ -154,12 +198,25 @@ class TestReprojectConformer:
 
 
 class TestReprojectCheckpoint:
-    def _write(self, tmp_path, atoms, energies):
+    """Tests for reproject_checkpoint."""
+
+    def _write(self, tmp_path: Path, atoms: Atoms, energies: dict[str, Any]) -> str:
+        """Write a single-conformer checkpoint.
+
+        Args:
+            tmp_path: Directory receiving ``checkpoint.json``.
+            atoms: Geometry of the conformer.
+            energies: Energies section of the conformer.
+
+        Returns:
+            Path of the checkpoint as a string.
+        """
         path = tmp_path / "checkpoint.json"
         path.write_text(json.dumps({"0": _conf(atoms, energies)}))
         return str(path)
 
-    def test_rewrites_with_backup_and_is_idempotent(self, tmp_path, ethanol_atoms):
+    def test_rewrites_with_backup_and_is_idempotent(self, tmp_path: Path, ethanol_atoms: Atoms) -> None:
+        """Rewrite the checkpoint once, keeping a backup, and do nothing on rerun."""
         _, freqs, modes = _legacy_data(ethanol_atoms)
         path = self._write(tmp_path, ethanol_atoms, {
             "0": {"E": -150.0, "G": -149.9, "Freq": freqs.tolist(),
@@ -178,7 +235,8 @@ class TestReprojectCheckpoint:
         assert open(path).read() == rewritten
         assert open(path + ".bak").read() == original
 
-    def test_projected_checkpoint_not_touched(self, tmp_path, ethanol_atoms):
+    def test_projected_checkpoint_not_touched(self, tmp_path: Path, ethanol_atoms: Atoms) -> None:
+        """Leave a fully projected checkpoint and its mtime untouched."""
         hessian, _, _ = _legacy_data(ethanol_atoms)
         f, m = project_hessian(hessian, ethanol_atoms.get_masses(), ethanol_atoms.get_positions())
         path = self._write(tmp_path, ethanol_atoms, {

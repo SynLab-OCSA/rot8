@@ -1,4 +1,4 @@
-from __future__ import annotations
+"""Rotational barrier search workflow: optimization, path search and TS extraction."""
 
 import os
 import numpy as np
@@ -11,13 +11,12 @@ from rotobond.managers.neb_manager import NEBManager
 from rotobond.managers.optimization_manager import OptimizationManager
 from rotobond.core.topology import get_topology_constraints, get_moving_fragment
 from enan_calculators import get_ase_calculator
-from typing import Tuple, List
 from pathlib import Path
 
 
 def convert_to_single_point(atoms: Atoms) -> Atoms:
     """Return a copy of ``atoms`` with no calculator attached."""
-    atoms_copy = atoms.copy()
+    atoms_copy: Atoms = atoms.copy()
     atoms_copy.calc = None
     return atoms_copy
 
@@ -27,6 +26,16 @@ class Rot8Workflow:
 
     Handles topology analysis, reactant optimization, NEB path generation,
     and transition state extraction.
+
+    Attributes:
+        atoms: Input molecular structure.
+        settings: Workflow configuration.
+        logger: Logger instance for workflow events.
+        work_dir: Working directory for output files.
+        extend: Whether to upsample the NEB path.
+        opt_manager: Manager for constrained geometry optimizations.
+        neb_manager: Manager for NEB path construction and optimization.
+
     """
 
     def __init__(
@@ -36,7 +45,7 @@ class Rot8Workflow:
         logger: Logger,
         work_dir: str | Path = "."
     ) -> None:
-        """Initializes the workflow with atoms, settings, and logger.
+        """Initialize the workflow with atoms, settings, and logger.
 
         Creates the calculator wrapper, optimization manager, and NEB manager.
 
@@ -45,6 +54,7 @@ class Rot8Workflow:
             settings: Workflow configuration.
             logger: Logger instance for workflow events.
             work_dir: Working directory path.
+
         """
         self.atoms = initial_atoms
         self.settings = settings
@@ -63,18 +73,19 @@ class Rot8Workflow:
 
         os.makedirs(self.work_dir, exist_ok=True)
 
-    def _save(self, filename: str, atoms: Atoms | List[Atoms]) -> None:
-        """Saves atoms to an XYZ file in the work directory.
+    def _save(self, filename: str, atoms: Atoms | list[Atoms]) -> None:
+        """Save atoms to an XYZ file in the work directory.
 
         Args:
             filename: Output file name.
             atoms: Atom(s) to save. Accepts a single Atoms or a list of Atoms.
+
         """
         path = self.work_dir / filename
         write(path, atoms, format='xyz')
 
-    def run(self) -> Tuple[Atoms, float, Atoms]:
-        """Executes the full rotational barrier search workflow.
+    def run(self) -> tuple[Atoms, float, Atoms]:
+        """Execute the full rotational barrier search workflow.
 
         Steps performed:
             1. Topology analysis — identifies dihedral cluster constraints
@@ -87,6 +98,7 @@ class Rot8Workflow:
 
         Returns:
             Tuple of (ts_geometry, ts_energy, product_geometry).
+
         """
         self.logger.info(f"{self.logger.ARROW} Workflow Started in {self.work_dir}")
 
@@ -166,24 +178,37 @@ class Rot8Workflow:
         return ts_geom, energy, prod
 
 
-def _run_gsm(reactant: Atoms, dihedral: List[int], angle: float, work_dir: Path) -> Tuple[Atoms, Atoms]:
-    """Drive the dihedral with pyGSM SE-GSM; returns (TS node, last node), both with the calculator attached.
+def _run_gsm(reactant: Atoms, dihedral: list[int], angle: float, work_dir: Path) -> tuple[Atoms, Atoms]:
+    """Drive the dihedral with pyGSM SE-GSM.
 
     pyGSM is an optional dependency (the SynLab-OCSA fork in the ``pygsm/`` submodule, NumPy 2 ready),
     imported here only. Its output goes to ``work_dir/gsm.log`` and its ``scratch/`` dir is created
     inside ``work_dir``.
+
+    Args:
+        reactant: Optimized reactant with the calculator attached.
+        dihedral: Indices ``[i, j, k, l]`` of the dihedral to drive.
+        angle: Rotation angle in degrees.
+        work_dir: Directory for the pyGSM log and scratch files.
+
+    Returns:
+        Tuple of (TS node, last node), both with the reactant calculator attached.
+
+    Raises:
+        RuntimeError: If SE-GSM ends early without locating a TS.
+
     """
     import contextlib
 
-    from pyGSM.coordinate_systems import (
+    from pyGSM.coordinate_systems import (  # type: ignore[import-not-found]
         DelocalizedInternalCoordinates, Dihedral, PrimitiveInternalCoordinates, Topology,
     )
-    from pyGSM.growing_string_methods import SE_GSM
-    from pyGSM.level_of_theories.ase import ASELoT
-    from pyGSM.molecule import Molecule
-    from pyGSM.optimizers import eigenvector_follow
-    from pyGSM.potential_energy_surfaces import PES
-    from pyGSM.utilities import elements
+    from pyGSM.growing_string_methods import SE_GSM  # type: ignore[import-not-found]
+    from pyGSM.level_of_theories.ase import ASELoT  # type: ignore[import-not-found]
+    from pyGSM.molecule import Molecule  # type: ignore[import-not-found]
+    from pyGSM.optimizers import eigenvector_follow  # type: ignore[import-not-found]
+    from pyGSM.potential_energy_surfaces import PES  # type: ignore[import-not-found]
+    from pyGSM.utilities import elements  # type: ignore[import-not-found]
 
     i, j, k, _ = dihedral
     # ponytail: pyGSM wraps the torsion difference into [-180, 180]; stopping 5 deg short fixes the

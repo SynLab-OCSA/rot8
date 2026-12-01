@@ -1,13 +1,12 @@
-from __future__ import annotations
+"""Bond topology analysis: chemical bonds, dihedral clusters and moving fragments."""
 
 from collections import deque
-from typing import List, Set
 from ase import Atoms
 from ase.neighborlist import natural_cutoffs, NeighborList
 
 
-def get_chemical_bonds(atoms: Atoms) -> List[List[int]]:
-    """Retrieves all chemical bonds based on natural cutoffs.
+def get_chemical_bonds(atoms: Atoms) -> list[list[int]]:
+    """Retrieve all chemical bonds based on natural cutoffs.
 
     Uses ASE's natural cutoffs and neighbor list to identify bonded atom pairs.
 
@@ -16,12 +15,13 @@ def get_chemical_bonds(atoms: Atoms) -> List[List[int]]:
 
     Returns:
         List of [i, j] bond index pairs.
+
     """
     cutoffs = natural_cutoffs(atoms)
     nl = NeighborList(cutoffs, self_interaction=False, bothways=False)
     nl.update(atoms)
 
-    bonds = []
+    bonds: list[list[int]] = []
     for i in range(len(atoms)):
         indices, _ = nl.get_neighbors(i)
         for neighbor_idx in indices:
@@ -29,8 +29,8 @@ def get_chemical_bonds(atoms: Atoms) -> List[List[int]]:
     return bonds
 
 
-def get_dihedral_cluster_indices(atoms: Atoms, j: int, k: int) -> List[int]:
-    """Finds indices of atoms bonded to the central dihedral atoms.
+def get_dihedral_cluster_indices(atoms: Atoms, j: int, k: int) -> list[int]:
+    """Find indices of atoms bonded to the central dihedral atoms.
 
     Args:
         atoms: Molecular structure.
@@ -39,6 +39,7 @@ def get_dihedral_cluster_indices(atoms: Atoms, j: int, k: int) -> List[int]:
 
     Returns:
         List of unique neighbor indices around atoms j and k.
+
     """
     cutoffs = natural_cutoffs(atoms)
     nl = NeighborList(cutoffs, self_interaction=False, bothways=True)
@@ -49,8 +50,8 @@ def get_dihedral_cluster_indices(atoms: Atoms, j: int, k: int) -> List[int]:
     return list(set(neigh_j) | set(neigh_k))
 
 
-def get_topology_constraints(atoms: Atoms, j: int, k: int) -> List[List[int]]:
-    """Builds topology constraints for the optimization manager.
+def get_topology_constraints(atoms: Atoms, j: int, k: int) -> list[list[int]]:
+    """Build topology constraints for the optimization manager.
 
     Creates a list of single-atom freeze constraints for atoms in the
     dihedral cluster around the central bond.
@@ -62,8 +63,9 @@ def get_topology_constraints(atoms: Atoms, j: int, k: int) -> List[List[int]]:
 
     Returns:
         List of constraint configs, each as [atom_index].
+
     """
-    constraints_config: List[List[int]] = []
+    constraints_config: list[list[int]] = []
     cluster_indices = get_dihedral_cluster_indices(atoms, j, k)
 
     for idx in cluster_indices:
@@ -72,8 +74,8 @@ def get_topology_constraints(atoms: Atoms, j: int, k: int) -> List[List[int]]:
     return constraints_config
 
 
-def get_moving_fragment(atoms: Atoms, pivot_j: int, pivot_k: int) -> List[int]:
-    """Identifies the subset of atoms that will move during the rotation.
+def get_moving_fragment(atoms: Atoms, pivot_j: int, pivot_k: int) -> list[int]:
+    """Identify the subset of atoms that will move during the rotation.
 
     Performs a BFS starting from pivot_k, excluding pivot_j, to find all
     atoms on the rotating side of the dihedral bond.
@@ -85,13 +87,14 @@ def get_moving_fragment(atoms: Atoms, pivot_j: int, pivot_k: int) -> List[int]:
 
     Returns:
         List of atom indices in the moving fragment.
+
     """
     cutoffs = natural_cutoffs(atoms)
     nl = NeighborList(cutoffs, self_interaction=False, bothways=True)
     nl.update(atoms)
 
-    moving_indices: Set[int] = set()
-    queue: deque = deque([pivot_k])
+    moving_indices: set[int] = set()
+    queue: deque[int] = deque([pivot_k])
     visited = {pivot_j}
 
     while queue:

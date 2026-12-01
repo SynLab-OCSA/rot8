@@ -1,8 +1,9 @@
+"""ASCII-art title banner printed at rot8 startup."""
 
-from importlib.metadata import version
+from importlib.metadata import version as _pkg_version
 
 github: str = ""
-version: str = version("rot8")
+version: str = _pkg_version("rot8")
 
 text: str = f"""
 ██████╗  ██████╗ ████████╗ █████╗ 

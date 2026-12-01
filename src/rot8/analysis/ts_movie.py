@@ -1,15 +1,14 @@
 """Generate XYZ animations of the imaginary-frequency normal mode for TS conformers."""
 
-from __future__ import annotations
-
 import argparse
 import glob
 import os
 import sys
-from typing import Iterable, List, Optional
+from collections.abc import Iterable
 
 import numpy as np
 from ase import Atoms
+from numpy.typing import NDArray
 
 from rot8.analysis.report import _parse_checkpoint
 from rot8.analysis.ts_checker import find_freq_record, find_imaginary_mode
@@ -18,17 +17,42 @@ N_FRAMES = 20
 AMPLITUDE = 0.4
 
 
-def _mass_weighted_displacement(normal_mode: np.ndarray, masses: np.ndarray
-                                ) -> np.ndarray:
-    mode_cart = normal_mode / np.sqrt(masses)[:, None]
+def _mass_weighted_displacement(normal_mode: NDArray[np.float64], masses: NDArray[np.float64]
+                                ) -> NDArray[np.float64]:
+    """Convert a mass-weighted normal mode into a normalized Cartesian displacement.
+
+    Args:
+        normal_mode: Mass-weighted normal mode, shape (N, 3).
+        masses: Atomic masses in amu, shape (N,).
+
+    Returns:
+        Unit-norm Cartesian displacement, shape (N, 3); all zeros if the mode
+        has (near) zero norm.
+
+    """
+    mode_cart: NDArray[np.float64] = normal_mode / np.sqrt(masses)[:, None]
     norm = np.linalg.norm(mode_cart)
     if norm < 1e-15:
         return np.zeros_like(mode_cart)
     return mode_cart / norm
 
 
-def _generate_frames(geom: np.ndarray, disp: np.ndarray, n_frames: int,
-                     amplitude: float) -> list[np.ndarray]:
+def _generate_frames(geom: NDArray[np.float64], disp: NDArray[np.float64], n_frames: int,
+                     amplitude: float) -> list[NDArray[np.float64]]:
+    """Generate geometries oscillating along a displacement vector.
+
+    Frames span ``geom - amplitude * disp`` to ``geom + amplitude * disp``.
+
+    Args:
+        geom: Reference geometry in Angstrom, shape (N, 3).
+        disp: Normalized Cartesian displacement, shape (N, 3).
+        n_frames: Number of frames to generate.
+        amplitude: Maximum displacement amplitude in Angstrom.
+
+    Returns:
+        List of displaced geometries, one per frame.
+
+    """
     frames = []
     for i in range(n_frames):
         t = -1.0 + 2.0 * i / (n_frames - 1) if n_frames > 1 else 0.0
@@ -36,9 +60,21 @@ def _generate_frames(geom: np.ndarray, disp: np.ndarray, n_frames: int,
     return frames
 
 
-def write_movie_xyz(out_path: str, atoms_symbols: List[str], geometry: np.ndarray,
-                    frames: List[np.ndarray], imag_freq: float,
+def write_movie_xyz(out_path: str, atoms_symbols: list[str], geometry: NDArray[np.float64],
+                    frames: list[NDArray[np.float64]], imag_freq: float,
                     conf_number: int, label: str = "") -> None:
+    """Write a multi-frame XYZ animation of an imaginary mode.
+
+    Args:
+        out_path: Output XYZ file path.
+        atoms_symbols: Element symbols of the conformer.
+        geometry: Reference geometry (unused; kept for API compatibility).
+        frames: Displaced geometries to write, one per frame.
+        imag_freq: Imaginary frequency in cm\u207b\u00b9, written in the comment line.
+        conf_number: Conformer number, written in the comment line.
+        label: Optional extra label appended to the comment line.
+
+    """
     lines = []
     for i, frame in enumerate(frames):
         comment = f"CONFORMER {conf_number}  imag_freq={imag_freq:.1f} cm-1  frame={i+1}/{len(frames)}"
@@ -53,13 +89,25 @@ def write_movie_xyz(out_path: str, atoms_symbols: List[str], geometry: np.ndarra
         f.write("\n".join(lines) + "\n")
 
 
-def process_ts_dir(ts_dir: str, dihedral: Optional[List[int]] = None,
+def process_ts_dir(ts_dir: str, dihedral: list[int] | None = None,
                    n_frames: int = N_FRAMES, amplitude: float = AMPLITUDE,
-                   conf_numbers: Optional[Iterable[int]] = None) -> int:
+                   conf_numbers: Iterable[int] | None = None) -> int:
     """Write one imaginary-mode movie per active conformer.
 
     When ``conf_numbers`` is given, only those conformers get a movie and
     stale movies of the other ones are removed.
+
+    Args:
+        ts_dir: TS step directory containing ``checkpoint.json``.
+        dihedral: Dihedral atom indices (unused; kept for API compatibility).
+        n_frames: Number of frames per movie.
+        amplitude: Displacement amplitude in Angstrom.
+        conf_numbers: Conformer numbers to animate; ``None`` animates all
+            active conformers.
+
+    Returns:
+        Number of movies written.
+
     """
     ckpt_path = os.path.join(ts_dir, "checkpoint.json")
     if not os.path.isfile(ckpt_path):
@@ -118,6 +166,7 @@ def process_ts_dir(ts_dir: str, dihedral: Optional[List[int]] = None,
 
 
 def main() -> None:
+    """Write imaginary-mode movies for every TS directory of a rot8 workdir (CLI entry point)."""
     ap = argparse.ArgumentParser(
         description="Generate XYZ movies of imaginary-frequency modes for each TS conformer."
     )
@@ -130,7 +179,7 @@ def main() -> None:
 
     workdir = os.path.abspath(args.workdir)
 
-    ts_dirs: List[str] = []
+    ts_dirs: list[str] = []
     for d in sorted(glob.glob(os.path.join(workdir, "step_*"))):
         basename = os.path.basename(d)
         if basename.endswith("_TS") and os.path.isfile(os.path.join(d, "checkpoint.json")):

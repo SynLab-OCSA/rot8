@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Unpack
 
 import numpy as np
 from ase import Atoms, units
@@ -24,7 +24,10 @@ from ase import Atoms, units
 from ensemble_analyzer.mode_analysis import project_hessian
 
 from rot8.analysis.report import _parse_checkpoint
-from rot8.analysis.thermo import recompute_energy_record
+from rot8.analysis.thermo import ThermoKwargs, recompute_energy_record
+
+if TYPE_CHECKING:
+    from rot8.logger import OrchestratorLogger
 
 # sqrt(eigenvalue) of a mass-weighted Hessian in eV/(Å² amu) -> eV (same as ASE/EnAn).
 _HESSIAN_TO_EV = units._hbar * 1e10 / np.sqrt(units._e * units._amu)
@@ -32,8 +35,17 @@ _ORTHO_TOL = 1e-4
 _CORRECTION_KEYS = ("zpve", "H", "S", "G_E")
 
 
-def is_unprojected(rec: dict, n_atoms: int) -> bool:
-    """True when a record carries the full 3N ASE modes (legacy, not projected)."""
+def is_unprojected(rec: dict[str, Any], n_atoms: int) -> bool:
+    """Check whether a record carries the full 3N ASE modes (legacy, not projected).
+
+    Args:
+        rec: Energy record of one protocol step.
+        n_atoms: Number of atoms of the conformer.
+
+    Returns:
+        True if ``Freq`` has 3N entries and ``NormalModes`` has shape (3N, N, 3).
+
+    """
     freqs = rec.get("Freq")
     modes = rec.get("NormalModes")
     if freqs is None or modes is None or n_atoms == 0:
@@ -42,12 +54,22 @@ def is_unprojected(rec: dict, n_atoms: int) -> bool:
     return len(freqs) == n3 and np.shape(modes) == (n3, n_atoms, 3)
 
 
-def reproject_record(rec: dict, conf: dict, logger: Any = None) -> bool:
+def reproject_record(
+    rec: dict[str, Any], conf: dict[str, Any], logger: OrchestratorLogger | None = None,
+) -> bool:
     """Replace ``Freq``/``NormalModes`` of a legacy record with projected ones.
 
-    Returns True on success. The record is left untouched when the stored
-    modes are not orthonormal (Hessian cannot be rebuilt) or the geometry is
-    missing.
+    The record is left untouched when the stored modes are not orthonormal
+    (Hessian cannot be rebuilt) or the geometry is missing.
+
+    Args:
+        rec: Energy record of one protocol step (modified in place).
+        conf: Conformer record providing atomic symbols and last geometry.
+        logger: Optional logger for warnings; falls back to ``print``.
+
+    Returns:
+        True if the record was re-projected, False otherwise.
+
     """
     symbols = conf.get("atoms") or []
     geometry = conf.get("last_geometry")
@@ -78,23 +100,46 @@ def reproject_record(rec: dict, conf: dict, logger: Any = None) -> bool:
     return True
 
 
-def _is_valid(value: Any) -> bool:
+def _is_valid(value: float | None) -> bool:
+    """Check that a stored energy value is present and not NaN.
+
+    Args:
+        value: Energy value read from a record.
+
+    Returns:
+        True if the value is neither ``None`` nor NaN.
+
+    """
     return value is not None and not np.isnan(value)
 
 
-def reproject_conformer(conf: dict, logger: Any = None, **thermo_kwargs: Any) -> int:
+def reproject_conformer(
+    conf: dict[str, Any],
+    logger: OrchestratorLogger | None = None,
+    **thermo_kwargs: Unpack[ThermoKwargs],
+) -> int:
     """Re-project legacy records of a conformer and recompute their qRRHO.
 
     Steps without frequencies that inherited thermochemical corrections from a
     re-projected step (EnAn ``copy_thermochemical_corrections``) get the new
-    corrections too. Returns the number of re-projected records.
+    corrections too.
+
+    Args:
+        conf: Conformer record (modified in place).
+        logger: Optional logger for warnings.
+        **thermo_kwargs: Thermochemistry settings forwarded to
+            :func:`~rot8.analysis.thermo.recompute_energy_record`.
+
+    Returns:
+        Number of re-projected records.
+
     """
     energies = conf.get("energies", {})
     if "data" in energies:
         energies = energies["data"]
 
     n_done = 0
-    corrections: Optional[dict] = None
+    corrections: dict[str, Any] | None = None
     for key in sorted(energies.keys(), key=int):
         rec = energies[key]
         if rec.get("Freq"):
@@ -109,12 +154,26 @@ def reproject_conformer(conf: dict, logger: Any = None, **thermo_kwargs: Any) ->
     return n_done
 
 
-def reproject_checkpoint(ckpt_path: str, logger: Any = None, **thermo_kwargs: Any) -> int:
+def reproject_checkpoint(
+    ckpt_path: str,
+    logger: OrchestratorLogger | None = None,
+    **thermo_kwargs: Unpack[ThermoKwargs],
+) -> int:
     """Re-project every legacy record in a checkpoint and rewrite it in place.
 
     The original file is copied to ``checkpoint.json.bak`` (once) before the
     first rewrite. Checkpoints without legacy records are not touched, so the
-    function is idempotent. Returns the number of re-projected records.
+    function is idempotent.
+
+    Args:
+        ckpt_path: Path to the ``checkpoint.json`` file.
+        logger: Optional logger for warnings.
+        **thermo_kwargs: Thermochemistry settings forwarded to
+            :func:`~rot8.analysis.thermo.recompute_energy_record`.
+
+    Returns:
+        Number of re-projected records.
+
     """
     with open(ckpt_path) as f:
         raw = _parse_checkpoint(f.read())

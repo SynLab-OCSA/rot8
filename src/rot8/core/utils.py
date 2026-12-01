@@ -1,8 +1,9 @@
+"""Helpers for XYZ energy parsing and protocol inspection used by the orchestrator."""
+
 import json
-from typing import List, Optional, Tuple
 
 
-def _extract_energies(xyz_path: str, label: str = "") -> List[float]:
+def _extract_energies(xyz_path: str, label: str = "") -> list[float]:
     """Extract energy values from the comment lines of an XYZ file.
 
     Parses each XYZ frame, reading the last whitespace-separated token
@@ -17,8 +18,9 @@ def _extract_energies(xyz_path: str, label: str = "") -> List[float]:
 
     Raises:
         RuntimeError: If no energy values could be parsed from the file.
+
     """
-    energies = []
+    energies: list[float] = []
     try:
         with open(xyz_path) as f:
             lines = f.readlines()
@@ -60,20 +62,26 @@ def _extract_energies(xyz_path: str, label: str = "") -> List[float]:
     return energies
 
 
-def _concatenate_xyz(xyz_paths: List[str], output_path: str) -> None:
-    """Concatenate multiple multi-frame XYZ files into one."""
+def _concatenate_xyz(xyz_paths: list[str], output_path: str) -> None:
+    """Concatenate multiple multi-frame XYZ files into one.
+
+    Args:
+        xyz_paths: Input XYZ files, in output order.
+        output_path: Path of the concatenated XYZ file.
+
+    """
     with open(output_path, 'w') as out:
         for path in xyz_paths:
             with open(path) as f:
                 out.write(f.read())
 
 
-def _protocol_ml_potential(protocol_path: str) -> Tuple[Optional[str], Optional[str], Optional[str]]:
+def _protocol_ml_potential(protocol_path: str) -> tuple[str | None, str | None, str | None]:
     """Extract the ML potential engine, method and task from a protocol file.
 
-    Searches all protocol steps that have both ``opt: true`` and
-    ``freq: true`` for the first ``calculator`` + ``functional`` field
-    pair recognised by rotobond.
+    Only the first step with ``opt: true`` is considered: its
+    ``calculator`` + ``functional`` pair is returned when the calculator
+    is an engine recognised by rotobond.
 
     Args:
         protocol_path: Path to the protocol JSON file.
@@ -81,7 +89,9 @@ def _protocol_ml_potential(protocol_path: str) -> Tuple[Optional[str], Optional[
     Returns:
         Tuple of (engine, method, task); task is the step's ``task``
         (FAIRChem/UMA task or MACE head) or None. All None if no step
-        contains a valid ML potential specification.
+        contains a valid ML potential specification or the file cannot be
+        read.
+
     """
     try:
         with open(protocol_path) as f:
@@ -108,9 +118,19 @@ def _protocol_ml_potential(protocol_path: str) -> Tuple[Optional[str], Optional[
 def _warn_protocol_mismatch(
     proto_engine: str, proto_method: str,
     cli_engine: str, cli_method: str,
-    proto_task: Optional[str] = None, cli_task: Optional[str] = None,
+    proto_task: str | None = None, cli_task: str | None = None,
 ) -> None:
-    """Print warnings when protocol calculator/functional differ from CLI args."""
+    """Print warnings when protocol calculator/functional/task differ from CLI args.
+
+    Args:
+        proto_engine: Calculator engine from the protocol.
+        proto_method: Functional (method) from the protocol.
+        cli_engine: ``--engine`` value from the command line.
+        cli_method: ``--method`` value from the command line.
+        proto_task: Task/head from the protocol.
+        cli_task: ``--task`` value from the command line.
+
+    """
     mismatches = []
     if proto_engine.lower() != cli_engine.lower():
         mismatches.append(f"  Protocol: calculator='{proto_engine}' vs CLI: --engine={cli_engine}")

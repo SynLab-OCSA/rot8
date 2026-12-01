@@ -148,3 +148,6 @@ try.py
 Icon*
 article/*
 !tests/fixtures/*.xyz
+
+# manuscript (kept out of the code repository)
+paper/

@@ -1,7 +1,9 @@
+"""Steered re-optimization of conformers whose dihedral angle is flipped."""
+
 import logging
-from typing import List, Optional, Any
 
 from ase import Atoms
+from ase.calculators.calculator import BaseCalculator
 
 from rotobond.core.topology import get_moving_fragment, get_topology_constraints
 from rotobond.core.transform import apply_rodrigues_rotation
@@ -13,9 +15,9 @@ _SILENT_LOGGER = RotobondLogger("rot8.corrector", level=logging.CRITICAL + 1)
 
 def correct_conformer(
     atoms: Atoms,
-    dihedral_indices: List[int],
+    dihedral_indices: list[int],
     correction_angle: float,
-    calculator: Optional[Any] = None,
+    calculator: BaseCalculator | None = None,
     n_steps: int = 4,
 ) -> Atoms:
     """Rotate a conformer to fix its dihedral angle via steered optimization.
@@ -34,6 +36,7 @@ def correct_conformer(
 
     Returns:
         ASE Atoms object with the corrected geometry.
+
     """
     _, j, k, _ = dihedral_indices
     constraints = get_topology_constraints(atoms, j, k)
@@ -41,7 +44,7 @@ def correct_conformer(
     if not moving_mask:
         return atoms
 
-    img = atoms.copy()
+    img: Atoms = atoms.copy()
     img.calc = calculator
 
     d_angle = correction_angle / n_steps

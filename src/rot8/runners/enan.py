@@ -1,11 +1,10 @@
 """Runner for ensemble-analyzer optimization and PCA steps."""
 
-from __future__ import annotations
-
 import os
 import sys
 import json
 import argparse
+from typing import Any
 
 from rot8.runners._workdir import work_in_dir
 
@@ -18,22 +17,62 @@ class EnAnRunner:
 
     Handles protocol injection (TS, frozen), argument building, and the
     sys.argv monkeypatch required to call ensemble-analyzer's internal CLI.
+
+    Attributes:
+        base_args: Parsed rot8 command-line arguments.
+
     """
 
     def __init__(self, base_args: argparse.Namespace) -> None:
+        """Initialize the runner.
+
+        Args:
+            base_args: Parsed rot8 command-line arguments.
+
+        """
         self.base_args = base_args
 
     @staticmethod
-    def _is_opt_step(step) -> bool:
-        return isinstance(step, dict) and step.get("opt")
+    def _is_opt_step(step: object) -> bool:
+        """Check whether a protocol step is an optimization step.
+
+        Args:
+            step: Protocol step value.
+
+        Returns:
+            True if the step is a dict with a truthy ``opt`` field.
+
+        """
+        return bool(isinstance(step, dict) and step.get("opt"))
 
     @staticmethod
-    def _load_protocol(path: str) -> dict:
+    def _load_protocol(path: str) -> dict[str, Any]:
+        """Load a protocol JSON file.
+
+        Args:
+            path: Path to the protocol JSON.
+
+        Returns:
+            Protocol steps keyed by step index.
+
+        """
         with open(path) as f:
-            return json.load(f)
+            protocol: dict[str, Any] = json.load(f)
+            return protocol
 
     @staticmethod
-    def _dump_protocol(protocol: dict, outdir: str, name: str) -> str:
+    def _dump_protocol(protocol: dict[str, Any], outdir: str, name: str) -> str:
+        """Write a protocol to a JSON file.
+
+        Args:
+            protocol: Protocol steps keyed by step index.
+            outdir: Output directory.
+            name: Output file name.
+
+        Returns:
+            Path to the written protocol file.
+
+        """
         out_path = os.path.join(outdir, name)
         with open(out_path, "w") as f:
             json.dump(protocol, f, indent=4)
@@ -41,7 +80,16 @@ class EnAnRunner:
 
     @staticmethod
     def _inject_ts(protocol_path: str, outdir: str) -> str:
-        """Inject ``"ts": true`` and ``"no_prune": true`` into every opt step of the protocol."""
+        """Inject ``"ts": true`` and ``"no_prune": true`` into every opt step of the protocol.
+
+        Args:
+            protocol_path: Path to the original protocol JSON.
+            outdir: Output directory for the TS protocol.
+
+        Returns:
+            Path to the ``protocol_ts.json`` file.
+
+        """
         protocol = EnAnRunner._load_protocol(protocol_path)
         for step in protocol.values():
             if EnAnRunner._is_opt_step(step):
@@ -50,7 +98,9 @@ class EnAnRunner:
         return EnAnRunner._dump_protocol(protocol, outdir, "protocol_ts.json")
 
     @staticmethod
-    def _build_frozen_protocol(protocol_path: str, outdir: str, dihedral: list, fix_type: str = "dihedral") -> str:
+    def _build_frozen_protocol(
+        protocol_path: str, outdir: str, dihedral: list[int], fix_type: str = "dihedral",
+    ) -> str:
         """Build a frozen protocol with constrained + TS steps for each original opt step.
 
         Each original opt step is replaced by two steps:
@@ -58,16 +108,17 @@ class EnAnRunner:
         - a TS optimisation with ``"ts": true``
 
         Args:
-            protocol_path (str): Path to the original protocol JSON.
-            outdir (str): Output directory for the frozen protocol.
-            dihedral (list): Four-atom dihedral indices [i, j, k, l] for the constraint.
-            fix_type (str): ``"dihedral"`` freezes the dihedral angle, ``"atom"`` freezes individual atoms.
+            protocol_path: Path to the original protocol JSON.
+            outdir: Output directory for the frozen protocol.
+            dihedral: Four-atom dihedral indices [i, j, k, l] for the constraint.
+            fix_type: ``"dihedral"`` freezes the dihedral angle, ``"atom"`` freezes individual atoms.
 
         Returns:
-            str: Path to the frozen protocol file.
+            Path to the frozen protocol file.
+
         """
         protocol = EnAnRunner._load_protocol(protocol_path)
-        new_protocol = {}
+        new_protocol: dict[str, Any] = {}
         idx = 0
         freeze_constraints = [[i] for i in dihedral] if fix_type == "atom" else [dihedral]
         for step in protocol.values():
@@ -95,13 +146,14 @@ class EnAnRunner:
         """Build the argument list for ensemble_analyzer launch.
 
         Args:
-            ensemble (str): Path to the ensemble XYZ file.
-            protocol (str): Path to the protocol JSON.
-            mode (str): Mode identifier (``"min"``, ``"ts"``, or ``"frozen"``)
+            ensemble: Path to the ensemble XYZ file.
+            protocol: Path to the protocol JSON.
+            mode: Mode identifier (``"min"``, ``"ts"``, or ``"frozen"``)
                 used for the log file name.
 
         Returns:
-            list[str]: List of CLI arguments.
+            List of CLI arguments.
+
         """
         args = [
             "ensemble_analyzer",
@@ -125,13 +177,14 @@ class EnAnRunner:
         constrained + TS protocol, and ``"min"`` uses the protocol as-is.
 
         Args:
-            ensemble (str): Path to the ensemble XYZ file.
-            protocol (str): Path to the protocol JSON.
-            output_dir (str): Working directory for the optimisation.
-            mode (str): One of ``"min"``, ``"ts"``, or ``"frozen"``.
+            ensemble: Path to the ensemble XYZ file.
+            protocol: Path to the protocol JSON.
+            output_dir: Working directory for the optimisation.
+            mode: One of ``"min"``, ``"ts"``, or ``"frozen"``.
 
         Returns:
-            str: Path to the final ensemble XYZ.
+            Path to the final ensemble XYZ.
+
         """
         abs_ensemble = os.path.abspath(ensemble)
         abs_protocol = os.path.abspath(protocol)
@@ -153,18 +206,19 @@ class EnAnRunner:
 
         return os.path.join(abs_outdir, "final_ensemble.xyz")
 
-    def run_pca(self, ensembles: list, output_dir: str) -> str:
+    def run_pca(self, ensembles: list[str], output_dir: str) -> str:
         """Run PCA clustering on a list of ensemble XYZ files.
 
         Combines all ensembles into a single XYZ file, then invokes the
         ensemble-analyzer PCA CLI.
 
         Args:
-            ensembles (list): List of paths to ensemble XYZ files.
-            output_dir (str): Working directory for the PCA.
+            ensembles: List of paths to ensemble XYZ files.
+            output_dir: Working directory for the PCA.
 
         Returns:
-            str: Path to the clustered XYZ output.
+            Path to the clustered XYZ output.
+
         """
         abs_ensembles = [os.path.abspath(e) for e in ensembles]
         abs_outdir = os.path.abspath(output_dir)
@@ -173,7 +227,7 @@ class EnAnRunner:
             combined_xyz = "combined_ensembles.xyz"
             with open(combined_xyz, "w") as outfile:
                 for f in abs_ensembles:
-                    with open(f, "r") as infile:
+                    with open(f) as infile:
                         data = infile.read().rstrip("\n")
                     if data:
                         outfile.write(data)

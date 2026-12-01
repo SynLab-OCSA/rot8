@@ -1,7 +1,11 @@
+"""Custom :class:`logging.Logger` subclass with rotobond-specific UI helpers."""
+
 import logging
 import time
-from typing import Any, Callable, Dict, Generator, List, Optional
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
+from pathlib import Path
+
 from tabulate import tabulate
 
 from rotobond.utils.title import title
@@ -16,6 +20,15 @@ class Logger(logging.Logger):
     Inherits from :class:`logging.Logger` to ensure compatibility with the
     standard library logging framework, while providing enhanced UI methods
     for terminal output (tables, separator lines, progress tracking, etc.).
+
+    Attributes:
+        ARROW: Icon prefixing step-start messages.
+        TICK: Icon prefixing success messages.
+        FAIL: Icon prefixing failure messages.
+        WARNING_ICON: Icon prefixing warnings.
+        INFO_ICON: Icon prefixing informational messages.
+        TIMER_ICON: Icon prefixing timing messages.
+
     """
 
     ARROW = "→"
@@ -29,12 +42,13 @@ class Logger(logging.Logger):
         """Initialize the Logger.
 
         Args:
-            name (str): Logger name.
-            level (int): Logging threshold level. Defaults to
+            name: Logger name.
+            level: Logging threshold level. Defaults to
                 :data:`DEFAULT_LEVEL`.
+
         """
         super().__init__(name, level=level)
-        self._timers: Dict[str, float] = {}
+        self._timers: dict[str, float] = {}
 
     def title_screen(self) -> None:
         """Print the ASCII art title screen."""
@@ -44,9 +58,10 @@ class Logger(logging.Logger):
         """Print a visual separator line with optional centered text.
 
         Args:
-            text (str): Optional text to center within the separator.
-            char (str): Character repeated to form the separator line.
-            width (int): Total width of the separator in characters.
+            text: Optional text to center within the separator.
+            char: Character repeated to form the separator line.
+            width: Total width of the separator in characters.
+
         """
         if text:
             self.info(f"\n{char * width}")
@@ -55,13 +70,14 @@ class Logger(logging.Logger):
         else:
             self.info(f"{char * width}")
 
-    def table(self, title: str, data: List[List[Any]], headers: List[str]) -> None:
+    def table(self, title: str, data: Sequence[Sequence[object]], headers: list[str]) -> None:
         """Print a formatted table with a separator header.
 
         Args:
-            title (str): Table title displayed in a header separator.
-            data (List[List[Any]]): Table rows, each as a list of values.
-            headers (List[str]): Column header strings.
+            title: Table title displayed in a header separator.
+            data: Table rows, each as a list of values.
+            headers: Column header strings.
+
         """
         self.separator(title, char="=")
         if not data:
@@ -93,7 +109,8 @@ class Logger(logging.Logger):
         """Log a success message prefixed with a checkmark icon.
 
         Args:
-            message (str): The success message to display.
+            message: The success message to display.
+
         """
         self.info(f"{self.TICK} {message}")
 
@@ -101,7 +118,8 @@ class Logger(logging.Logger):
         """Log a failure message prefixed with a cross icon.
 
         Args:
-            message (str): The failure message to display.
+            message: The failure message to display.
+
         """
         self.error(f"{self.FAIL} {message}")
 
@@ -109,8 +127,9 @@ class Logger(logging.Logger):
         """Log a critical error inside a visually prominent error box.
 
         Args:
-            error_type (str): Short label for the error category.
-            message (str): Detailed error description.
+            error_type: Short label for the error category.
+            message: Detailed error description.
+
         """
         self.separator("CRITICAL ERROR", char="!", width=70)
         self.critical(f"Type:    {error_type}")
@@ -118,15 +137,16 @@ class Logger(logging.Logger):
         self.separator(char="!", width=70)
 
     @contextmanager
-    def track_workflow_step(self, step_name: str, step_num: Optional[int] = None) -> Generator[None, None, None]:
-        """Context manager that times and logs a workflow step.
+    def track_workflow_step(self, step_name: str, step_num: int | None = None) -> Iterator[None]:
+        """Time and log a workflow step.
 
         Args:
-            step_name (str): Name of the workflow step.
-            step_num (Optional[int]): Step number for display prefix.
+            step_name: Name of the workflow step.
+            step_num: Step number for display prefix.
 
         Yields:
-            None
+            Control to the ``with`` block while the step is timed.
+
         """
         prefix = f"STEP {step_num}: " if step_num else ""
         self.separator(f"{prefix}{step_name}", char="-")
@@ -147,29 +167,30 @@ class Logger(logging.Logger):
         label: str,
         fmax: float,
         maxstep: int,
-        get_energy_func: Optional[Callable[[], float]] = None,
-    ) -> Generator[Dict[str, Any], None, None]:
-        """Context manager that times and logs an optimization run.
+        get_energy_func: Callable[[], float] | None = None,
+    ) -> Iterator[dict[str, bool]]:
+        """Time and log an optimization run.
 
         The caller may set ``status["converged"] = False`` on the yielded dict
         to report a run that hit ``maxstep`` without converging. Exceptions
         raised inside the block are logged and re-raised.
 
         Args:
-            label (str): Short label identifying the optimization.
-            fmax (float): Force convergence threshold in eV/Å.
-            maxstep (int): Maximum number of optimization steps.
-            get_energy_func (Optional[Callable[[], float]]): Optional callable
+            label: Short label identifying the optimization.
+            fmax: Force convergence threshold in eV/Å.
+            maxstep: Maximum number of optimization steps.
+            get_energy_func: Optional callable
                 that returns the current energy for display.
 
         Yields:
-            Dict[str, Any]: Mutable status dict for the caller.
+            Mutable status dict for the caller.
+
         """
         self.info(f"{self.ARROW} Optimizing: {label:<8}")
         self.debug(f"    Config     | fmax = {fmax} eV/Å | maxstep = {maxstep}")
         start_time = time.perf_counter()
 
-        status: Dict[str, Any] = {"converged": True}
+        status: dict[str, bool] = {"converged": True}
         try:
             yield status
         except Exception as e:
@@ -191,8 +212,9 @@ class Logger(logging.Logger):
         """Log the startup message with job count and input file path.
 
         Args:
-            n_jobs (int): Number of geometry conformers loaded.
-            input_file (str): Path to the input XYZ file.
+            n_jobs: Number of geometry conformers loaded.
+            input_file: Path to the input XYZ file.
+
         """
         self.info(f"{self.INFO_ICON} Loaded {n_jobs} geometries from {input_file}")
 
@@ -200,8 +222,9 @@ class Logger(logging.Logger):
         """Log a warning when CPU count is low.
 
         Args:
-            cpu (int): Available CPU count.
-            min_cpu (int): Minimum CPU per job.
+            cpu: Available CPU count.
+            min_cpu: Minimum CPU per job.
+
         """
         self.warning(f"CPU count ({cpu}) is low. Forcing minimum to {min_cpu}.")
 
@@ -209,7 +232,8 @@ class Logger(logging.Logger):
         """Log the start of workflow execution.
 
         Args:
-            n_jobs (int): Number of jobs being submitted to the pool.
+            n_jobs: Number of jobs being submitted to the pool.
+
         """
         self.separator("WORKFLOW EXECUTION")
         self.info(f"{self.ARROW} Submitting {n_jobs} jobs to pool...")
@@ -218,8 +242,9 @@ class Logger(logging.Logger):
         """Log that a job result has been collected.
 
         Args:
-            job_id (int): Job identifier.
-            energy (float): Final energy in eV.
+            job_id: Job identifier.
+            energy: Final energy in eV.
+
         """
         self.debug(f"[JOB {job_id:03d}] Result collected (E={energy:.4f} eV)")
 
@@ -227,7 +252,8 @@ class Logger(logging.Logger):
         """Log that a job result collection failed.
 
         Args:
-            job_id (int): Job identifier.
+            job_id: Job identifier.
+
         """
         self.fail(f"[JOB {job_id:03d}] Result collection failed.")
 
@@ -240,10 +266,11 @@ class Logger(logging.Logger):
         """Log the final job summary.
 
         Args:
-            n_saved (int): Number of transition states saved.
-            total (int): Total number of input conformers.
-            filename (str): Output XYZ file name.
-            elapsed (str): Elapsed time string.
+            n_saved: Number of transition states saved.
+            total: Total number of input conformers.
+            filename: Output XYZ file name.
+            elapsed: Elapsed time string.
+
         """
         self.success(f"Saved {n_saved}/{total} Transition States to '{filename}'")
         self.success(f"Elapsed Time: {elapsed}")
@@ -256,11 +283,12 @@ class Logger(logging.Logger):
         """Log the start of a job.
 
         Args:
-            job_id (int): Job identifier.
-            cpus (int): Number of CPUs assigned.
-            work_dir (str): Working directory path.
-            global_logger (bool): If True, use a compact single-line log
+            job_id: Job identifier.
+            cpus: Number of CPUs assigned.
+            work_dir: Working directory path.
+            global_logger: If True, use a compact single-line log
                 format instead of a full section header.
+
         """
         if global_logger:
             self.info(f"{self.ARROW} [JOB {job_id:03d}] STARTED in '{work_dir}'")
@@ -272,8 +300,9 @@ class Logger(logging.Logger):
         """Log successful completion of a job.
 
         Args:
-            job_id (int): Job identifier.
-            energy (float): Transition state energy in eV.
+            job_id: Job identifier.
+            energy: Transition state energy in eV.
+
         """
         self.success(f"[JOB {job_id:03d}] CONVERGED. TS Energy: {energy:.4f} eV")
 
@@ -281,29 +310,32 @@ class Logger(logging.Logger):
         """Log job failure.
 
         Args:
-            job_id (int): Job identifier.
-            error_msg (str): Description of the error.
+            job_id: Job identifier.
+            error_msg: Description of the error.
+
         """
         self.fail(f"[JOB {job_id:03d}] FAILED. Error: {error_msg}")
 
-    def workflow_step(self, step_name: str, step_num: Optional[int] = None) -> None:
+    def workflow_step(self, step_name: str, step_num: int | None = None) -> None:
         """Log a workflow step separator.
 
         Args:
-            step_name (str): Name of the step.
-            step_num (Optional[int]): Step number for display prefix.
+            step_name: Name of the step.
+            step_num: Step number for display prefix.
+
         """
         prefix = f"STEP {step_num}: " if step_num else ""
         self.separator(f"{prefix}{step_name}", char="-")
 
-    def calc_init(self, engine: str, method: str, solvent: Optional[str] = None) -> None:
+    def calc_init(self, engine: str, method: str, solvent: str | None = None) -> None:
         """Log calculator initialization.
 
         Args:
-            engine (str): Calculator engine name.
-            method (str): Calculator method / checkpoint file.
-            solvent (Optional[str]): Solvent name for implicit solvation, or
+            engine: Calculator engine name.
+            method: Calculator method / checkpoint file.
+            solvent: Solvent name for implicit solvation, or
                 None for gas phase.
+
         """
         solv_str = f"| Solvent ALPB({solvent})" if solvent else "| Gas Phase"
         self.info(f"Initializing {engine} (Method: {method} {solv_str})")
@@ -312,7 +344,8 @@ class Logger(logging.Logger):
         """Log a failure to convert to SinglePointCalculator.
 
         Args:
-            error_msg (str): Error description.
+            error_msg: Error description.
+
         """
         self.warning(f"Could not convert to SinglePointCalculator: {error_msg}")
 
@@ -320,7 +353,8 @@ class Logger(logging.Logger):
         """Log the start of an optimization.
 
         Args:
-            label (str): Short label identifying the optimization.
+            label: Short label identifying the optimization.
+
         """
         self.debug(f"{self.ARROW} Optimizing: {label:<15}")
 
@@ -328,8 +362,9 @@ class Logger(logging.Logger):
         """Log constraint information for an optimization.
 
         Args:
-            description (str): Description of the constraint type.
-            count (int): Number of constrained items.
+            description: Description of the constraint type.
+            count: Number of constrained items.
+
         """
         self.info(f"    Constraint | {count:>3} {description}")
 
@@ -337,8 +372,9 @@ class Logger(logging.Logger):
         """Log successful optimization completion.
 
         Args:
-            label (str): Short label identifying the optimization.
-            energy (float): Final energy in eV.
+            label: Short label identifying the optimization.
+            energy: Final energy in eV.
+
         """
         self.success(f"Optimized: {label:<15} | E = {energy:>10.4f} eV")
 
@@ -346,8 +382,9 @@ class Logger(logging.Logger):
         """Log optimization failure.
 
         Args:
-            label (str): Short label identifying the optimization.
-            error_msg (str): Description of the error.
+            label: Short label identifying the optimization.
+            error_msg: Description of the error.
+
         """
         self.error(f"Optimization '{label}' failed: {error_msg}. Proceeding with partial geometry.")
 
@@ -359,8 +396,9 @@ class Logger(logging.Logger):
         """Log the NEB path building step.
 
         Args:
-            n_images (int): Number of intermediate NEB images.
-            angle (float): Rotation angle in degrees.
+            n_images: Number of intermediate NEB images.
+            angle: Rotation angle in degrees.
+
         """
         self.info(f"{self.ARROW} Building rotational pathway ({n_images} intermediate images, {angle}°)...")
 
@@ -372,9 +410,10 @@ class Logger(logging.Logger):
         """Log NEB initialization.
 
         Args:
-            method (str): Calculator method name.
-            n_images (int): Total number of images (including endpoints).
-            work_dir (str): Working directory for the NEB calculation.
+            method: Calculator method name.
+            n_images: Total number of images (including endpoints).
+            work_dir: Working directory for the NEB calculation.
+
         """
         self.separator("NEB OPTIMIZATION", char="=")
         self.info(f"{self.INFO_ICON} Initializing DyNEB (Method: {method} | Images: {n_images-2} with R and P | Dir: {work_dir})")
@@ -383,10 +422,11 @@ class Logger(logging.Logger):
         """Log the start of an NEB phase.
 
         Args:
-            phase (int): Phase number (1 or 2).
-            climb (bool): Whether climbing-image mode is active.
-            fmax (float): Force convergence threshold in eV/Å.
-            max_steps (int): Maximum number of optimization steps.
+            phase: Phase number (1 or 2).
+            climb: Whether climbing-image mode is active.
+            fmax: Force convergence threshold in eV/Å.
+            max_steps: Maximum number of optimization steps.
+
         """
         self.info(f"{self.ARROW} Phase {phase}/2: climb={climb} | fmax={fmax} | max_steps={max_steps}")
 
@@ -394,10 +434,11 @@ class Logger(logging.Logger):
         """Log an NEB iteration.
 
         Args:
-            phase (str): Phase label (e.g. "pre-relax" or "CI").
-            step (int): Current iteration number.
-            barrier (float): Current barrier height in eV.
-            fmax (float): Current maximum force in eV/Å.
+            phase: Phase label (e.g. "pre-relax" or "CI").
+            step: Current iteration number.
+            barrier: Current barrier height in eV.
+            fmax: Current maximum force in eV/Å.
+
         """
         self.debug(f"    [NEB {phase:<10}] Step: {step:>4} | Barrier: {barrier:>7.4f} eV | Fmax: {fmax:>6.2f} eV/A")
 
@@ -405,9 +446,10 @@ class Logger(logging.Logger):
         """Log the end of an NEB phase.
 
         Args:
-            phase (int): Phase number that finished.
-            steps (int): Number of steps taken.
-            max_steps (int): Maximum allowed steps.
+            phase: Phase number that finished.
+            steps: Number of steps taken.
+            max_steps: Maximum allowed steps.
+
         """
         self.info(f"Phase {phase} finished in {steps}/{max_steps} steps.")
 
@@ -415,18 +457,20 @@ class Logger(logging.Logger):
         """Log an NEB failure.
 
         Args:
-            phase (int): Phase number where the failure occurred.
-            step (int): Step number at which it failed.
-            error_msg (str): Description of the error.
+            phase: Phase number where the failure occurred.
+            step: Step number at which it failed.
+            error_msg: Description of the error.
+
         """
         self.error(f"NEB Phase {phase} failed at step {step}: {error_msg}")
 
-    def neb_ts_saved(self, idx: int, energy: float, filename: str) -> None:
+    def neb_ts_saved(self, idx: int, energy: float, filename: str | Path) -> None:
         """Log that a transition state has been extracted and saved.
 
         Args:
-            idx (int): Image index of the TS.
-            energy (float): TS energy in eV.
-            filename (str): Path to the saved XYZ file.
+            idx: Image index of the TS.
+            energy: TS energy in eV.
+            filename: Path to the saved XYZ file.
+
         """
         self.info(f"TS extracted: image {idx} | E={energy:.4f} eV -> {filename}")

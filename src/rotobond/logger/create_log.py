@@ -1,8 +1,10 @@
+"""Factory for configured :class:`~rotobond.logger.logger.Logger` instances."""
+
 import logging
 import logging.handlers
 import sys
-from typing import Optional
-from multiprocessing import Queue
+from pathlib import Path
+from multiprocessing.queues import Queue
 
 from rotobond.logger.logger import Logger
 from rotobond.logger.formatter import ColoredFormatter
@@ -10,9 +12,9 @@ from rotobond.logger.formatter import ColoredFormatter
 
 def create_logger(
     logger_name: str,
-    output_file: Optional[str] = None,
+    output_file: str | Path | None = None,
     use_console: bool = False,
-    queue: Optional[Queue] = None,
+    queue: Queue | None = None,
     debug: bool = False,
     disable_color: bool = False,
 ) -> Logger:
@@ -24,18 +26,19 @@ def create_logger(
     ``disable_color`` is True.
 
     Args:
-        logger_name (str): Name for the logger instance.
-        output_file (Optional[str]): Path to the output log file. If None,
+        logger_name: Name for the logger instance.
+        output_file: Path to the output log file. If None,
             no file handler is added.
-        use_console (bool): If True, add a :class:`logging.StreamHandler`
+        use_console: If True, add a :class:`logging.StreamHandler`
             writing to stdout.
-        queue (Optional[Queue]): A :class:`multiprocessing.Queue` for
+        queue: A :class:`multiprocessing.Queue` for
             queue-based logging. If None, no queue handler is added.
-        debug (bool): If True, set the log level to DEBUG; otherwise INFO.
-        disable_color (bool): If True, skip ANSI color codes in formatters.
+        debug: If True, set the log level to DEBUG; otherwise INFO.
+        disable_color: If True, skip ANSI color codes in formatters.
 
     Returns:
-        Logger: The configured :class:`Logger` instance.
+        The configured :class:`Logger` instance.
+
     """
     logger = Logger(logger_name)
     logger.setLevel(logging.DEBUG if debug else logging.INFO)

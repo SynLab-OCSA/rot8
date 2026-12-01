@@ -1,8 +1,9 @@
+"""Orchestrator of the rot8 rotational barrier search workflow."""
+
 import argparse
 import glob
 import os
 import sys
-from typing import List, Tuple
 
 from ase.io import read
 
@@ -20,7 +21,15 @@ class Rot8Abort(RuntimeError):
 
 
 def _flag_given(flag: str) -> bool:
-    """True if ``flag`` is on the command line, as ``--flag value`` or ``--flag=value``."""
+    """Check whether ``flag`` is on the command line, as ``--flag value`` or ``--flag=value``.
+
+    Args:
+        flag: Long option name, including the leading dashes.
+
+    Returns:
+        True if the option was given explicitly.
+
+    """
     return any(a == flag or a.startswith(flag + "=") for a in sys.argv[1:])
 
 
@@ -33,6 +42,20 @@ class Orchestrator:
         3. Rotation loop: NEB rotation, TS optimization, product optimization.
         4. Final PCA clustering.
         5. Report generation.
+
+    Attributes:
+        args: Parsed command-line arguments (engine/method/task may be
+            filled in from the protocol).
+        initial_ensemble: Absolute path to the current starting ensemble.
+        protocol: Absolute path to the protocol file.
+        freeze: Whether the frozen pre-optimization is enabled.
+        dihedral: Four atom indices [i, j, k, l] of the rotating dihedral.
+        enan_runner: Runner for ensemble-analyzer optimizations and PCA.
+        rot8_runner: Runner for rotobond path searches and corrections.
+        log_file: Log file name.
+        logger: Orchestrator logger.
+        angle_step: Rotation step in degrees (set by :meth:`run`).
+
     """
 
     def __init__(self, args: argparse.Namespace) -> None:
@@ -43,6 +66,7 @@ class Orchestrator:
 
         Args:
             args: Parsed command-line arguments.
+
         """
         self.args = args
         self.initial_ensemble = os.path.abspath(args.ensemble)
@@ -74,12 +98,18 @@ class Orchestrator:
         self.logger = create_logger(self.log_file, debug=bool(os.environ.get("DEBUG")), disable_color=args.disable_color)
 
     def run(self) -> None:
-        """Execute the full rotational barrier search workflow."""
-        all_ensembles = []
-        gs_ensembles: List[str] = []
-        ts_ensembles: List[str] = []
-        ts_energies: List[float] = []
-        ts_steps: List[Tuple[int, str]] = []
+        """Execute the full rotational barrier search workflow.
+
+        Raises:
+            Rot8Abort: If the input ensemble is empty or every conformer is
+                outside the dihedral tolerance.
+
+        """
+        all_ensembles: list[str] = []
+        gs_ensembles: list[str] = []
+        ts_ensembles: list[str] = []
+        ts_energies: list[float] = []
+        ts_steps: list[tuple[int, str]] = []
 
         atoms_list = read(self.initial_ensemble, index=':')
         if not isinstance(atoms_list, list):

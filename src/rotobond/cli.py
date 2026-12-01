@@ -1,9 +1,11 @@
+"""Command-line entry point running the rotational barrier search on each conformer."""
+
+import argparse
+import datetime
 import sys
 import time
-import datetime
-import argparse
 from pathlib import Path
-from typing import List, Tuple
+from typing import Any
 
 from ase.io import read, write
 from threadpoolctl import threadpool_limits
@@ -16,7 +18,7 @@ from rotobond.utils.constants import DEBUG, EV_TO_KCAL
 
 
 def main() -> None:
-    """Main entry point for the rotobond CLI."""
+    """Run the rotobond CLI and exit with its status code."""
     args = parse_arguments()
     success, valid_data, elapsed = run(args)
     if not valid_data:
@@ -24,7 +26,7 @@ def main() -> None:
     sys.exit(0)
 
 
-def run(args: argparse.Namespace) -> Tuple[bool, List, float]:
+def run(args: argparse.Namespace) -> tuple[bool, list[list[Any]], datetime.timedelta]:
     """Execute the Rot8 rotational barrier search workflow.
 
     Sets up logging, reads the input XYZ file, creates the workflow settings,
@@ -32,16 +34,17 @@ def run(args: argparse.Namespace) -> Tuple[bool, List, float]:
     aggregates the results into a final summary table and output XYZ files.
 
     Args:
-        args (argparse.Namespace): Parsed command-line arguments.
+        args: Parsed command-line arguments.
 
     Returns:
-        Tuple[bool, List, float]: A tuple containing:
+        Tuple containing:
+
             - Whether the calculation succeeded.
-            - List of transition-state results (each entry includes the TS
-              index, the TS :class:`~ase.Atoms` object, its energy, and the
-              product :class:`~ase.Atoms` object).
+            - List of transition-state results, each entry being
+              ``[ts_atoms, ts_energy, product_atoms]``.
             - Elapsed wall-clock time as a
               :class:`~datetime.timedelta` object.
+
     """
     cli = create_logger(logger_name="CLI", use_console=False, disable_color=False, debug=DEBUG)
     cli.title_screen()
@@ -66,7 +69,7 @@ def run(args: argparse.Namespace) -> Tuple[bool, List, float]:
     start_time = time.perf_counter()
 
     cpus_per_job = args.cpu
-    valid_data = []
+    valid_data: list[list[Any]] = []
 
     for i, atoms in enumerate(atoms_list):
         work_dir = Path(f"conf_{i:03d}")

@@ -5,21 +5,60 @@ from __future__ import annotations
 import glob
 import json
 import os
-from typing import Dict, List, Optional, Tuple, Any
+from typing import TYPE_CHECKING, Any, TypedDict
 
 import numpy as np
 from ase import Atoms
+from numpy.typing import NDArray
 
 from rot8.analysis.report import _parse_checkpoint
 from rot8.core.dihedral import _classify_hybridization, _signed_diff, neighbor_lists
+
+if TYPE_CHECKING:
+    from rot8.logger import OrchestratorLogger
 
 # Two torsional deltas closer than this (degrees) count as a tie for the dominant bond
 _DOMINANCE_TOL = 1e-6
 
 
+class ModeCheckResult(TypedDict):
+    """Outcome of the imaginary-mode analysis of a single TS conformer.
+
+    Attributes:
+        imag_freq: Imaginary frequency in cm\u207b\u00b9 (0.0 if none).
+        is_torsional: Whether the conformer passed every mode criterion.
+        max_delta_dih: Torsional change of the j-k bond along the mode, in degrees.
+        n_imag: Number of imaginary frequencies below the threshold.
+        rank: Rank of the j-k bond among all bonds by torsional change.
+        dominant_bond: Label of the bond that twists most along the mode.
+        reason: Rejection reason; empty when the conformer is valid.
+
+    """
+
+    imag_freq: float
+    is_torsional: bool
+    max_delta_dih: float
+    n_imag: int
+    rank: int
+    dominant_bond: str
+    reason: str
+
+
 def find_imaginary_mode(
-    freqs: np.ndarray, normal_modes: np.ndarray, threshold: float = 20.0
-) -> Optional[tuple[float, np.ndarray]]:
+    freqs: NDArray[np.float64], normal_modes: NDArray[np.float64], threshold: float = 20.0
+) -> tuple[float, NDArray[np.float64]] | None:
+    """Find the most negative imaginary frequency and its normal mode.
+
+    Args:
+        freqs: Vibrational frequencies in cm\u207b\u00b9 (imaginary ones negative).
+        normal_modes: Normal modes, one (N, 3) array per frequency.
+        threshold: Frequencies below ``-threshold`` count as imaginary.
+
+    Returns:
+        Tuple of (imaginary frequency, normal mode), or None if no frequency
+        is below ``-threshold`` or the mode index is out of range.
+
+    """
     imag_idx = np.where(freqs < -threshold)[0]
     if len(imag_idx) == 0:
         return None
@@ -31,12 +70,12 @@ def find_imaginary_mode(
     return float(imag_freq), np.array(normal_modes[neg_before])
 
 
-def torsion_deltas(atoms: Atoms, mode_norm: np.ndarray, step: float
-                   ) -> Dict[Tuple[int, int], float]:
-    """Torsional change of every bond along a displacement.
+def torsion_deltas(atoms: Atoms, mode_norm: NDArray[np.float64], step: float
+                   ) -> dict[tuple[int, int], float]:
+    """Compute the torsional change of every bond along a displacement.
 
     For each bond a-b (a < b) where both atoms have other neighbors, returns the
-    max |dih(x-a-b-y; +step) - dih(x-a-b-y; -step)| over the neighbor pairs x, y.
+    max ``|dih(x-a-b-y; +step) - dih(x-a-b-y; -step)|`` over the neighbor pairs x, y.
 
     Args:
         atoms: Reference geometry.
@@ -45,12 +84,13 @@ def torsion_deltas(atoms: Atoms, mode_norm: np.ndarray, step: float
 
     Returns:
         Mapping ``(a, b) -> max delta`` in degrees.
+
     """
     nb = neighbor_lists(atoms)
     symbols = atoms.get_chemical_symbols()
     plus = Atoms(symbols, atoms.positions + step * mode_norm)
     minus = Atoms(symbols, atoms.positions - step * mode_norm)
-    out: Dict[Tuple[int, int], float] = {}
+    out: dict[tuple[int, int], float] = {}
     for a in range(len(atoms)):
         for b in nb[a]:
             if b <= a:
@@ -71,9 +111,85 @@ def torsion_deltas(atoms: Atoms, mode_norm: np.ndarray, step: float
     return out
 
 
-def collect_gs_dihedrals(workdir: str, dihedral: List[int]) -> List[float]:
-    """Dihedral i-j-k-l of every active conformer in the ``step_*_GS`` checkpoints."""
-    out: List[float] = []
+def _fragment(nb: list[list[int]], start: int, block: int) -> list[int]:
+    """Atoms reachable from ``start`` without crossing ``block`` (breadth-first)."""
+    seen, queue = {block, start}, [start]
+    while queue:
+        a = queue.pop()
+        for n in nb[a]:
+            if n not in seen:
+                seen.add(n)
+                queue.append(n)
+    seen.discard(block)
+    return sorted(seen)
+
+
+def rotation_overlap(atoms: Atoms, normal_mode: NDArray[np.float64], j: int, k: int) -> float:
+    """Overlap between a mass-weighted normal mode and the rigid rotation about j-k.
+
+    The reference motion is the counter-rotation of the two fragments on either
+    side of the j-k bond about the j-k axis, with angular velocities chosen so
+    that the angular momentum about the axis is zero. Both vectors are taken in
+    mass-weighted Cartesian coordinates, and the overall translations and
+    rotations are projected out of the reference. The result is
+    ``|cos(angle)|`` between the two vectors: close to 1 when the mode is the
+    rotation about j-k (possibly coupled to small ring deformations), close to 0
+    when it is the motion of another rotor (methyl, CF3, ...) or a deformation.
+
+    Args:
+        atoms: TS geometry.
+        normal_mode: Mass-weighted normal mode, shape (N, 3).
+        j: First atom of the rotating bond.
+        k: Second atom of the rotating bond.
+
+    Returns:
+        Overlap in [0, 1]; 0.0 if the fragments cannot be separated (j-k in a ring).
+
+    """
+    pos = atoms.positions
+    m = atoms.get_masses()
+    nb = neighbor_lists(atoms)
+    side_k = _fragment(nb, k, j)
+    side_j = _fragment(nb, j, k)
+    if j in side_k or k in side_j:          # j-k belongs to a ring: no rigid rotation
+        return 0.0
+    u = pos[k] - pos[j]
+    u = u / np.linalg.norm(u)
+    lever = np.cross(u, pos - pos[j])        # displacement of each atom for a unit rotation
+    inertia = lambda idx: float(np.sum(m[idx] * np.sum(lever[idx] ** 2, axis=1)))
+    i_j, i_k = inertia(side_j), inertia(side_k)
+    ref = np.zeros_like(pos)
+    ref[side_k] = lever[side_k] * i_j / (i_j + i_k)
+    ref[side_j] = -lever[side_j] * i_k / (i_j + i_k)
+    sq = np.sqrt(m)[:, None]
+    t = (ref * sq).ravel()
+    # project out overall translations and rotations (mass-weighted)
+    com = np.sum(pos * m[:, None], axis=0) / m.sum()
+    ext = []
+    for e in np.eye(3):
+        ext.append((np.tile(e, (len(m), 1)) * sq).ravel())
+        ext.append((np.cross(e, pos - com) * sq).ravel())
+    q, _ = np.linalg.qr(np.array(ext).T)
+    t = t - q @ (q.T @ t)
+    v = np.asarray(normal_mode, dtype=float).ravel()
+    nt, nv = np.linalg.norm(t), np.linalg.norm(v)
+    if nt == 0.0 or nv == 0.0:
+        return 0.0
+    return float(abs(t @ v) / (nt * nv))
+
+
+def collect_gs_dihedrals(workdir: str, dihedral: list[int]) -> list[float]:
+    """Collect the dihedral i-j-k-l of every active conformer in the ``step_*_GS`` checkpoints.
+
+    Args:
+        workdir: Path to the rot8 working directory.
+        dihedral: Four atom indices [i, j, k, l] (0-based).
+
+    Returns:
+        Dihedral angles in degrees.
+
+    """
+    out: list[float] = []
     for d in sorted(glob.glob(os.path.join(workdir, "step_*_GS"))):
         ckpt = os.path.join(d, "checkpoint.json")
         if not os.path.isfile(ckpt):
@@ -88,11 +204,20 @@ def collect_gs_dihedrals(workdir: str, dihedral: List[int]) -> List[float]:
     return out
 
 
-def find_freq_record(conf: dict) -> Optional[dict]:
-    """Return the latest protocol-step record carrying frequencies and normal modes."""
+def find_freq_record(conf: dict[str, Any]) -> dict[str, Any] | None:
+    """Return the latest protocol-step record carrying frequencies and normal modes.
+
+    Args:
+        conf: Conformer record from a checkpoint.
+
+    Returns:
+        The energy record of the last step with ``Freq`` and ``NormalModes``,
+        or None if no step has them.
+
+    """
     energies_raw = conf.get("energies", {}).get("data", conf.get("energies", {}))
     for key in sorted(energies_raw.keys(), key=int, reverse=True):
-        rec = energies_raw[key]
+        rec: dict[str, Any] = energies_raw[key]
         freqs = rec.get("Freq")
         if freqs is not None and len(freqs) > 0 and rec.get("NormalModes") is not None:
             return rec
@@ -113,6 +238,20 @@ class TSChecker:
     * its i-j-k-l dihedral is farther than ``gs_threshold`` from the idealized GS
       references and farther than ``dgs_min`` from every computed GS dihedral
       (``gs_dihedrals``): otherwise the TS optimization fell back onto a minimum.
+
+    Attributes:
+        ts_dir: TS step directory.
+        dihedral: Four atom indices [i, j, k, l] of the rotating dihedral.
+        logger: Optional logger for warnings and the summary.
+        checkpoint_path: Checkpoint file to validate.
+        out_dir: Directory where ``good_TS.xyz`` is written.
+        gs_threshold: Override of the hybridization-based GS reference threshold.
+        torsional_threshold: Minimum j-k dihedral change (degrees) for a torsional mode.
+        require_dominant: Whether j-k must be the bond that twists most.
+        max_imag: Maximum number of imaginary frequencies (None disables the check).
+        gs_dihedrals: Dihedrals of the computed GS conformers.
+        dgs_min: Minimum distance (degrees) from every computed GS dihedral.
+
     """
 
     IMAG_THRESHOLD = 20.0
@@ -121,14 +260,34 @@ class TSChecker:
     MAX_IMAG = 1
     DGS_MIN = 10.0
 
-    def __init__(self, ts_dir: str, dihedral: List[int], logger: Any = None,
-                 checkpoint_path: Optional[str] = None, out_dir: Optional[str] = None,
-                 gs_threshold: Optional[float] = None,
-                 torsional_threshold: Optional[float] = None,
+    def __init__(self, ts_dir: str, dihedral: list[int], logger: OrchestratorLogger | None = None,
+                 checkpoint_path: str | None = None, out_dir: str | None = None,
+                 gs_threshold: float | None = None,
+                 torsional_threshold: float | None = None,
                  require_dominant: bool = True,
-                 max_imag: Optional[int] = MAX_IMAG,
-                 gs_dihedrals: Optional[List[float]] = None,
+                 max_imag: int | None = MAX_IMAG,
+                 gs_dihedrals: list[float] | None = None,
                  dgs_min: float = DGS_MIN) -> None:
+        """Initialize the TS checker.
+
+        Args:
+            ts_dir: TS step directory.
+            dihedral: Four atom indices [i, j, k, l] of the rotating dihedral.
+            logger: Optional logger for warnings and the summary.
+            checkpoint_path: Checkpoint file to validate (default:
+                ``<ts_dir>/checkpoint.json``).
+            out_dir: Directory for ``good_TS.xyz`` (default: ``ts_dir``).
+            gs_threshold: Override of the hybridization-based GS reference
+                threshold, in degrees.
+            torsional_threshold: Minimum j-k dihedral change in degrees
+                (default: ``TORSIONAL_DEG_THRESHOLD``).
+            require_dominant: Whether j-k must be the bond that twists most.
+            max_imag: Maximum number of imaginary frequencies; ``None`` or
+                values <= 0 disable the check.
+            gs_dihedrals: Dihedrals of the computed GS conformers, in degrees.
+            dgs_min: Minimum distance in degrees from every computed GS dihedral.
+
+        """
         self.ts_dir = ts_dir
         self.dihedral = dihedral
         self.logger = logger
@@ -142,8 +301,16 @@ class TSChecker:
         self.gs_dihedrals = list(gs_dihedrals) if gs_dihedrals else []
         self.dgs_min = dgs_min
 
-    def run(self) -> Tuple[List[int], List[int]]:
-        """Run the TS validation on all conformers in the checkpoint."""
+    def run(self) -> tuple[list[int], list[int]]:
+        """Run the TS validation on all conformers in the checkpoint.
+
+        Invalid conformers are deactivated in ``.checkpoint_filtered.json``
+        and the valid ones are written to ``good_TS.xyz``.
+
+        Returns:
+            Tuple of (good conformer numbers, excluded conformer numbers).
+
+        """
         checkpoint_path = self.checkpoint_path
 
         if not os.path.isfile(checkpoint_path):
@@ -154,7 +321,8 @@ class TSChecker:
         with open(checkpoint_path) as f:
             raw = _parse_checkpoint(f.read())
 
-        good_indices, bad_indices = [], []
+        good_indices: list[int] = []
+        bad_indices: list[int] = []
         n_total = sum(1 for conf in raw.values() if conf.get("active", True))
 
         for key in sorted(raw.keys(), key=int):
@@ -197,8 +365,17 @@ class TSChecker:
 
         return good_indices, bad_indices
 
-    def _validate_single(self, conf: dict, atoms_symbols: List[str]) -> bool:
-        """Extract data and validate a single conformer."""
+    def _validate_single(self, conf: dict[str, Any], atoms_symbols: list[str]) -> bool:
+        """Extract data and validate the imaginary mode of a single conformer.
+
+        Args:
+            conf: Conformer record from the checkpoint.
+            atoms_symbols: Element symbols of the conformer.
+
+        Returns:
+            True if the imaginary mode passes every criterion.
+
+        """
         geom = conf.get("last_geometry")
         if geom is None:
             return False
@@ -228,9 +405,25 @@ class TSChecker:
         return is_ok
 
     def _check_conformer(
-        self, geom: np.ndarray, normal_modes: np.ndarray, freqs: np.ndarray, atoms_symbols: List[str]
-    ) -> Optional[Dict]:
-        """Analyse imaginary mode via geometric displacement limits."""
+        self,
+        geom: NDArray[np.float64],
+        normal_modes: NDArray[np.float64],
+        freqs: NDArray[np.float64],
+        atoms_symbols: list[str],
+    ) -> ModeCheckResult | None:
+        """Analyse the imaginary mode via geometric displacement limits.
+
+        Args:
+            geom: Conformer geometry in Angstrom, shape (N, 3).
+            normal_modes: Normal modes, one (N, 3) array per frequency.
+            freqs: Vibrational frequencies in cm\u207b\u00b9.
+            atoms_symbols: Element symbols of the conformer.
+
+        Returns:
+            Analysis result; ``is_torsional`` is False with a ``reason`` when
+            a criterion fails.
+
+        """
         _, j, k, _ = self.dihedral
         atoms_obj = Atoms(symbols=atoms_symbols, positions=geom)
 
@@ -277,6 +470,15 @@ class TSChecker:
 
     @staticmethod
     def _gs_reference_dihedrals(hyb: str) -> tuple[list[float], float]:
+        """Return the idealized GS dihedrals and proximity threshold for a bond type.
+
+        Args:
+            hyb: Hybridization label of the central bond (e.g. ``"sp3-sp3"``).
+
+        Returns:
+            Tuple of (reference dihedrals in degrees, threshold in degrees).
+
+        """
         refs = {
             "sp3-sp3": ([60.0, 180.0, 300.0], 15.0),
             "sp3-sp2": ([30.0, 90.0, 150.0, 210.0, 270.0, 330.0], 2.0),
@@ -284,11 +486,29 @@ class TSChecker:
         }
         return refs.get(hyb, ([0.0], 15.0))
 
-    def _is_far_from_gs(self, ts_conf: dict) -> bool:
+    def _is_far_from_gs(self, ts_conf: dict[str, Any]) -> bool:
+        """Check whether a TS dihedral is far enough from every ground state.
+
+        Args:
+            ts_conf: TS conformer record.
+
+        Returns:
+            True if no GS-proximity criterion is triggered.
+
+        """
         return self._gs_proximity_reason(ts_conf) is None
 
-    def _gs_proximity_reason(self, ts_conf: dict) -> Optional[str]:
-        """Why the TS dihedral is too close to a ground state (None if it is not)."""
+    def _gs_proximity_reason(self, ts_conf: dict[str, Any]) -> str | None:
+        """Explain why the TS dihedral is too close to a ground state.
+
+        Args:
+            ts_conf: TS conformer record.
+
+        Returns:
+            Human-readable rejection reason, or None if the dihedral is far
+            enough from the GS references and from every computed GS.
+
+        """
         i, j, k, l = self.dihedral
         geom = np.array(ts_conf["last_geometry"])
         atoms_symbols = ts_conf["atoms"]
@@ -317,8 +537,13 @@ class TSChecker:
         return None
 
     @staticmethod
-    def _fail_result() -> Dict:
-        """Return standardized fail dictionary."""
+    def _fail_result() -> ModeCheckResult:
+        """Return the standard result for a conformer without a usable imaginary mode.
+
+        Returns:
+            Analysis result with ``is_torsional`` set to False.
+
+        """
         return {
             "imag_freq": 0.0,
             "is_torsional": False,
@@ -330,7 +555,14 @@ class TSChecker:
         }
 
     def _log_summary(self, n_good: int, n_total: int, n_bad: int) -> None:
-        """Log final processing summary."""
+        """Log the final processing summary.
+
+        Args:
+            n_good: Number of valid conformers.
+            n_total: Number of active conformers checked.
+            n_bad: Number of excluded conformers.
+
+        """
         if not self.logger:
             return
 
@@ -341,8 +573,14 @@ class TSChecker:
             self.logger.warn(f"[Rot8] TS Check ({basename}): {n_good}/{n_total} torsional, {n_bad} excluded")
 
     @staticmethod
-    def _deactivate_in_checkpoint(checkpoint_path: str, bad_indices: List[int]) -> None:
-        """Write filtered checkpoint to .checkpoint_filtered.json (preserving original)."""
+    def _deactivate_in_checkpoint(checkpoint_path: str, bad_indices: list[int]) -> None:
+        """Write a filtered checkpoint to ``.checkpoint_filtered.json``, preserving the original.
+
+        Args:
+            checkpoint_path: Path to the original checkpoint.
+            bad_indices: Conformer numbers to mark as inactive.
+
+        """
         with open(checkpoint_path) as f:
             raw = _parse_checkpoint(f.read())
 
@@ -355,8 +593,18 @@ class TSChecker:
             json.dump(raw, f, indent=4)
 
     @staticmethod
-    def _write_conformer_xyz(xyz_path: str, raw: dict, good_indices: List[int]) -> None:
-        """Write good TS conformers to an XYZ file."""
+    def _write_conformer_xyz(xyz_path: str, raw: dict[str, Any], good_indices: list[int]) -> None:
+        """Write good TS conformers to an XYZ file.
+
+        The comment line holds the conformer number and its Gibbs energy
+        (electronic energy when G is unavailable) of the last protocol step.
+
+        Args:
+            xyz_path: Output XYZ file path.
+            raw: Parsed checkpoint keyed by conformer index.
+            good_indices: Conformer numbers to write.
+
+        """
         lines = []
         for key in sorted(raw.keys(), key=int):
             conf = raw[key]

@@ -1,3 +1,5 @@
+"""Entry point of the ``rot8`` command-line program."""
+
 import multiprocessing
 import sys
 from rot8.cli import parse_arguments
