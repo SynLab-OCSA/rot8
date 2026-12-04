@@ -1,6 +1,7 @@
-# ROT8 — Automated Rotational Barrier Search  <img src="logo.png" align="right" width="150">
-[![Python](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
+# ROT8 — Automated Rotational Barrier Search  <img src="https://raw.githubusercontent.com/SynLab-OCSA/rot8/main/logo.png" align="right" width="150">
+[![Python](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](#license)
+[![PyPI](https://img.shields.io/pypi/v/rot8.svg)](https://pypi.org/project/rot8/)
 [![Documentation](https://img.shields.io/badge/docs-readthedocs-blue.svg)](https://rot8.readthedocs.io/en/latest/)
 
 ## Automated NEB-based rotational barrier scanning for computational chemistry
@@ -29,24 +30,28 @@
 ## Installation
 
 ### Requirements
-- **Python** ≥ 3.11
+- **Python** ≥ 3.12
 - **Core**: ASE, NumPy, SciPy, tabulate
 - **ML Engines**: aimnet2, tblite, fairchem-core (engine-dependent)
 
+### From PyPI
+```bash
+pip install rot8
+```
+The SE-GSM path finder (`--path-method gsm`) also needs the pyGSM fork, which is
+not on PyPI: install it from source as below.
+
 ### From source
 ```bash
-git clone --recurse-submodules https://github.com/andre-cloud/ROT8.git
-cd ROT8
+git clone --recurse-submodules https://github.com/SynLab-OCSA/rot8.git
+cd rot8
 pip install -e .
 pip install --no-deps -e pygsm   # optional, only for --path-method gsm (pyGSM fork, git submodule)
 ```
 
 ### Dependencies
-The main dependencies are resolved via `pyproject.toml`. The ensemble-analyzer integration requires a local editable install:
-
-```bash
-pip install -e ~/Desktop/ensemble_analyzer
-```
+The main dependencies, ensemble-analyzer included, are resolved via `pyproject.toml`
+and installed automatically from PyPI (`pip install ensemble-analyzer` to install it alone).
 
 ### ML Calculator Engines
 
@@ -335,11 +340,11 @@ workdir/
 ### Development Workflow
 ```bash
 # Fork and clone
-git clone --recurse-submodules https://github.com/andre-cloud/ROT8.git
-cd ROT8
+git clone --recurse-submodules https://github.com/SynLab-OCSA/rot8.git
+cd rot8
 
-# Install in editable mode
-pip install -e .
+# Install in editable mode, with the test and lint tools
+pip install -e ".[dev]"
 
 # Create feature branch
 git checkout -b feature/awesome-feature
