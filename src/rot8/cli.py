@@ -59,7 +59,6 @@ def parse_arguments() -> argparse.Namespace:
 
     misc_group = parser.add_argument_group("Resources & Logs")
     misc_group.add_argument("--cpu", type=int, default=8, help="Max total cpu to allocate (EnAn & Rot8. default: %(default)s)")
-    misc_group.add_argument("--min-cpu", type=int, default=4, help="Max CPU per single job in Rot8 (default: %(default)s)")
     misc_group.add_argument("-o", "--output", default="rot8.out", help="Log filename. Default: %(default)s")
     misc_group.add_argument("--disable-color", action="store_true", help="Disable colored output")
 

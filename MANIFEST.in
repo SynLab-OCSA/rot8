@@ -1,0 +1,2 @@
+# setuptools-scm puts every git-tracked file in the sdist: leave out the pyGSM submodule
+prune pygsm

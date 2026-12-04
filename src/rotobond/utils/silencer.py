@@ -6,10 +6,6 @@ import tempfile
 from contextlib import contextmanager
 from functools import wraps
 from collections.abc import Callable, Iterator
-from typing import ParamSpec, TypeVar
-
-_P = ParamSpec("_P")
-_R = TypeVar("_R")
 
 
 @contextmanager
@@ -47,7 +43,7 @@ def suppress_stdout_stderr() -> Iterator[None]:
             os.close(saved_stderr_fd)
 
 
-def silence_calculator(func: Callable[_P, _R]) -> Callable[_P, _R]:
+def silence_calculator[**P, R](func: Callable[P, R]) -> Callable[P, R]:
     """Suppress stdout/stderr during a function call.
 
     Useful for wrapping noisy C-level calculators.
@@ -60,7 +56,7 @@ def silence_calculator(func: Callable[_P, _R]) -> Callable[_P, _R]:
 
     """
     @wraps(func)
-    def wrapper(*args: _P.args, **kwargs: _P.kwargs) -> _R:
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
         """Call ``func`` with stdout and stderr silenced."""
         with suppress_stdout_stderr():
             return func(*args, **kwargs)

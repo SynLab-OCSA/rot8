@@ -45,7 +45,6 @@ class TestRot8CLI:
             engine="aimnet",
             extend=False,
             cpu=8,
-            min_cpu=4,
         )
 
         from rotobond.cli import run
@@ -72,7 +71,6 @@ class TestRot8CLI:
             engine="aimnet",
             extend=False,
             cpu=8,
-            min_cpu=4,
         )
 
         from rotobond.cli import run

@@ -1,19 +1,11 @@
-rotobond — Standalone NEB Engine
-=================================
+RotoBond Path-Search Engine
+===========================
 
-CLI
----
+The ``rotobond`` library: topology analysis, geometric transformations, path
+finders (scan, DyNEB, SE-GSM) and calculator settings.
 
-.. automodule:: rotobond.cli
-   :members:
-   :undoc-members:
-
-.. automodule:: rotobond.parse_arguments
-   :members:
-   :undoc-members:
-
-Core
-----
+Workflow
+--------
 
 .. automodule:: rotobond.core.workflow
    :members:
@@ -30,6 +22,10 @@ Core
 Managers
 --------
 
+.. automodule:: rotobond.managers.config
+   :members:
+   :undoc-members:
+
 .. automodule:: rotobond.managers.neb_manager
    :members:
    :undoc-members:
@@ -38,31 +34,12 @@ Managers
    :members:
    :undoc-members:
 
-.. automodule:: rotobond.managers.config
-   :members:
-   :undoc-members:
-
-Logger
-------
-
-.. automodule:: rotobond.logger.logger
-   :members:
-   :undoc-members:
-
-.. automodule:: rotobond.logger.create_log
-   :members:
-   :undoc-members:
-
-.. automodule:: rotobond.logger.formatter
-   :members:
-   :undoc-members:
-
-.. automodule:: rotobond.logger.listener
-   :members:
-   :undoc-members:
-
 Utilities
 ---------
+
+.. automodule:: rotobond.utils.path_energies
+   :members:
+   :undoc-members:
 
 .. automodule:: rotobond.utils.constants
    :members:
@@ -71,5 +48,3 @@ Utilities
 .. automodule:: rotobond.utils.silencer
    :members:
    :undoc-members:
-
-

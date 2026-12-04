@@ -218,16 +218,6 @@ class Logger(logging.Logger):
         """
         self.info(f"{self.INFO_ICON} Loaded {n_jobs} geometries from {input_file}")
 
-    def cli_resource_warning(self, cpu: int, min_cpu: int) -> None:
-        """Log a warning when CPU count is low.
-
-        Args:
-            cpu: Available CPU count.
-            min_cpu: Minimum CPU per job.
-
-        """
-        self.warning(f"CPU count ({cpu}) is low. Forcing minimum to {min_cpu}.")
-
     def cli_submission(self, n_jobs: int) -> None:
         """Log the start of workflow execution.
 

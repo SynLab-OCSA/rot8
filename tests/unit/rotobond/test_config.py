@@ -40,7 +40,6 @@ class TestWorkflowSettings:
             engine="tblite",
             extend=True,
             cpu=8,
-            min_cpu=4,
             input_file="test.xyz",
         )
         s = WorkflowSettings.from_args(ns)

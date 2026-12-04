@@ -85,7 +85,6 @@ class TestParseArguments:
         )
         args = parse_arguments()
         assert args.cpu == 8
-        assert args.min_cpu == 4
 
     def test_charge_mult(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Parse charge and multiplicity."""

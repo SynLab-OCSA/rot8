@@ -151,3 +151,7 @@ article/*
 
 # manuscript (kept out of the code repository)
 paper/
+
+# SI geometries (paper/content/scripts/update_geometries.py): not published for now
+geometries_SI/
+/main.docx

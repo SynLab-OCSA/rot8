@@ -16,7 +16,9 @@ class TestTitle:
 
     def test_title_contains_version(self) -> None:
         """Include the package version in the banner."""
-        assert "0.0.1" in title
+        from importlib.metadata import version
+
+        assert f"v. {version('rot8')}" in title
 
     def test_title_contains_mit(self) -> None:
         """Mention the MIT licence in the banner."""

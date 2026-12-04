@@ -1,60 +1,57 @@
-# Example 3: Standalone rotobond + benchmarking
+# Example 3: re-validating and re-analysing a finished run
 
-This example uses `rotobond` directly to scan a single conformer, then
-benchmarks different calculator engines on the same system.
+The TS validation and the report can be repeated on a finished run, with
+different criteria or conditions, **without repeating any calculation**.
 
-## Standalone NEB
-
-```bash
-rotobond input.xyz -i 1 2 3 4 -a 180 -im 6 --engine tblite --method GFN2-xTB
-```
-
-This runs a single rotational barrier:
-
-1. Topology analysis of the dihedral.
-2. Reactant optimisation with BFGS.
-3. Image path construction (6 intermediates).
-4. Two-phase DyNEB (pre-relax + climbing image).
-5. TS extraction and MEP plot (`mep.png`).
-
-Output files:
-
-```
-conf_000/
-├── mep.png                # MEP energy profile
-├── neb_trajectory.xyz     # Full NEB trajectory
-└── ts.xyz                 # Extracted TS structure
-all_CI_structures.xyz      # All climbing-image TS structures
-all_Prod_structures.xyz    # All product structures
-```
-
-## Benchmarking engines
-
-Create a helper script to compare engines:
+## Stricter TS criteria
 
 ```bash
-#!/bin/bash
-METHODS=("aimnet:aimnet2_wb97m_d3_0.pt" "tblite:GFN2-xTB" "uma:fairchem.pt")
-for entry in "${METHODS[@]}"; do
-    ENGINE="${entry%%:*}"
-    METHOD="${entry##*:}"
-    echo "=== $ENGINE / $METHOD ==="
-    rotobond input.xyz -i 1 2 3 4 -a 180 -im 6 \
-        --engine "$ENGINE" --method "$METHOD" --cpu 4 \
-        -o "bench_${ENGINE}.out"
-done
+rot8_tscheck . -d 11 6 0 5 --torsional-threshold 1 --dgs-min 15
 ```
 
-## Comparing results
+* `--torsional-threshold 1`: a TS is accepted if the 11–6–0–5 dihedral
+  changes by more than 1° along the imaginary mode (default 3°);
+* `--dgs-min 15`: the TS dihedral must be at least 15° away from every
+  computed GS dihedral (default 10°).
 
-The report generator can use the same protocol step index across different
-methods:
+`rot8_tscheck` re-validates every `step_*_TS/` directory, rewrites
+`good_TS.xyz` and the imaginary-mode animations, and regenerates
+`report_GS_TS.txt`. Use the same dihedral as the original run.
+
+:::{tip}
+Look at the reasons of the rejections in the output: TSs *dominated by*
+another bond are rotations of other groups (methyl, CF₃, …); TSs too close to
+a GS are optimisations that collapsed onto a minimum.
+:::
+
+## Report at another temperature
+
+Barriers measured by dynamic NMR or by racemisation kinetics refer to a given
+temperature. The thermochemistry is recomputed with the qRRHO treatment at
+the requested conditions:
 
 ```bash
-rot8_tscheck benchmark_workdir -d <i> <j> <k> <l> --step 0
+rot8_tscheck . -d 11 6 0 5 -T 333.15 -o tscheck_333K.txt
 ```
 
-This extracts energy from protocol step 0 for both GS and TS, allowing a
-consistent comparison of barrier heights across different functionals without
-the step-index mismatch that would occur if TS protocols had different
-lengths.
+The report is written to `report_GS_TS.txt` (overwriting the previous one),
+and the whole output, validation and report, to `tscheck_333K.txt`.
+
+## Energies of a given protocol step
+
+By default the report uses the last step of the protocol. To compare the
+optimisation level with the single-point level of a two-step protocol:
+
+```bash
+rot8_tscheck . -d 11 6 0 5 --step 0
+```
+
+## Timing
+
+```bash
+rot8_timing .
+rot8_timing . --detailed --json
+```
+
+The first command prints the wall time of each phase; `--detailed` adds the
+sub-steps of the path search, `--json` exports the data.

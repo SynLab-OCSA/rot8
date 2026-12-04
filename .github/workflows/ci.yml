@@ -1,0 +1,65 @@
+# Tests and installability on every PR/push to bleed and main.
+#
+# - tests: pytest (Python 3.12 and 3.13), ruff.
+# - package: sdist + wheel build, twine check, install of the wheel in a clean
+#   environment, version derived from the git tags.
+# pyGSM (git submodule, only for --path-method gsm) is not installed: the
+# tests do not need it.
+
+name: CI
+
+on:
+  pull_request:
+    branches: [main, bleed]
+  push:
+    branches: [main, bleed]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: tests (py${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # setuptools-scm reads the version from the tags
+      - uses: astral-sh/setup-uv@v6
+      - name: Install
+        run: |
+          uv venv --python ${{ matrix.python-version }}
+          uv pip install -e ".[dev]"
+      - name: Lint
+        run: .venv/bin/ruff check src tests
+      - name: Test
+        run: .venv/bin/python -m pytest -q
+
+  package:
+    name: build and install the wheel
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v6
+      - name: Build and check
+        run: |
+          uv build
+          uvx twine check --strict dist/*
+      - name: Install the wheel in a clean environment
+        run: |
+          uv venv --python 3.12 /tmp/wheel-env
+          uv pip install --python /tmp/wheel-env dist/*.whl
+      - name: Version
+        run: |
+          version=$(/tmp/wheel-env/bin/python -c "import rot8; print(rot8.__version__)")
+          echo "installed version: $version"
+          if [ "$version" = "0.0.0" ] || [ "$version" = "unknown" ]; then
+            echo "::error::version not derived from git tags"; exit 1
+          fi
+          /tmp/wheel-env/bin/rot8 --help > /dev/null

@@ -1,31 +1,13 @@
-# Example 1: Ethanol C–C bond rotation
+# Example 1: a biaryl with AIMNet2
 
-This example performs a full rotational barrier scan on ethanol, rotating the
-C–C bond with AIMNet2.
+The rotation of an *ortho*-substituted biphenyl (sp²–sp² axis) computed
+entirely with an MLIP: AIMNet2 drives both the path search and the
+optimisations, with the scan-only path finder. This is the fastest setup and
+is suited to the screening of many compounds.
 
 ## Setup
 
-```bash
-mkdir ethanol_rot8 && cd ethanol_rot8
-```
-
-Create `ethanol.xyz` with a single conformer:
-
-```text
-9
-Ethanol C-C rotation
-C         -0.050000        0.000000        0.000000
-C          1.459000        0.000000        0.000000
-O         -0.530000        1.278000        0.000000
-H         -0.410000       -0.530000        0.889000
-H         -0.410000       -0.530000       -0.889000
-H          1.829000       -0.520000        0.889000
-H          1.829000       -0.520000       -0.889000
-H          1.829000        1.020000        0.000000
-H         -0.210000        1.730000        0.000000
-```
-
-Create `protocol.json`:
+`protocol_aimnet.json`:
 
 ```json
 {
@@ -33,55 +15,51 @@ Create `protocol.json`:
         "calculator": "aimnet",
         "functional": "aimnet2_wb97m_d3_0.pt",
         "opt": true,
-        "freq": true,
-        "fmax": 0.05
-    },
-    "1": {
-        "calculator": "aimnet",
-        "functional": "aimnet2_wb97m_d3_0.pt",
-        "comment": "Single-point energy"
+        "freq": true
     }
 }
 ```
 
+In `ensemble.xyz`, atoms 6 and 0 are the two carbon atoms of the biaryl axis,
+11 and 5 two *ortho* carbon atoms on either side.
+
 ## Run
 
-The ethanol C–C bond uses atoms 0-1-2-3 for the dihedral (C–C–O–H). The
-central C–C bond is sp³–sp³, so the step is 120°.
-
 ```bash
-rot8 ethanol.xyz --protocol protocol.json -d 0 1 2 3 -im 4 --cpu 4
+rot8 ensemble.xyz --protocol protocol_aimnet.json -d 11 6 0 5 \
+     --path-method scan --cpu 16
 ```
 
-## Expected output
+## What happens
 
-The run creates the following structure:
+1. The bond 6–0 is classified as sp²–sp²: tolerance 90°, rotation step 180°.
+2. Conformers whose 11–6–0–5 dihedral lies in the other configuration about
+   the axis are rotated back; the ensemble is optimised (`step_000_GS/`).
+3. Two rotation steps, of 180° each, cover the full turn:
 
-```
-ethanol_rot8/
-├── step_000_GS/
-│   └── checkpoint.json
-├── step_001_ang_120_rot/
-│   ├── conf_000/
-│   ├── all_CI_structures.xyz
-│   └── all_Prod_structures.xyz
-├── step_001_ang_120_TS/
-│   ├── checkpoint.json
-│   └── good_TS.xyz
-├── step_001_ang_120_GS/
-│   └── checkpoint.json
-├── step_002_ang_240_rot/
-│   ...
-├── final_pca/
-├── report_GS_TS.txt
-└── rot8.out
-```
+   ```text
+   step_001_ang_180_rot/  step_001_ang_180_TS/  step_001_ang_180_GS/
+   step_002_ang_360_rot/  step_002_ang_360_TS/
+   ```
 
-## Report
+   For an *ortho*-substituted biaryl the two steps sample the two planar TSs,
+   in which the *ortho* substituent passes the other ring on one side or the
+   other.
+4. The TSs are validated, the ensembles clustered and the report written.
 
-The report shows:
+## Reading the barrier
 
-- **GS energies**: ~0.0 kcal/mol (minimum), ~0.8 kcal/mol (other conformers)
-- **TS barriers**: ~3.5–4.0 kcal/mol for the C–C rotation
-- **Boltzmann-weighted averages**: populations dominated by the lowest-energy
-  conformer
+In `report_GS_TS.txt`, the summary table lists the Boltzmann-weighted
+averages of every ensemble. The barrier of the lowest-energy pathway is
+
+$$
+\Delta H^{\ddagger} = \min\left(H_{\mathrm{TS},180}, H_{\mathrm{TS},360}\right) - \min\left(H_{\mathrm{GS},0}, H_{\mathrm{GS},180}\right),
+$$
+
+converted from Eh to kcal mol⁻¹ (× 627.51). The double-entry tables give the
+same differences directly for every pair of ensembles.
+
+:::{tip}
+For more accurate barriers, replace `--path-method scan` with
+`--path-method gsm` (requires pyGSM, [Installation](../installation.md)).
+:::

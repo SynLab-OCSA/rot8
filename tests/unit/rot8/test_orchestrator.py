@@ -23,7 +23,6 @@ def mock_args() -> MagicMock:
     args.fmax_ci = 0.15
     args.fmax_prerelax = 0.50
     args.cpu = 8
-    args.min_cpu = 4
     args.n_images = 6
     args.extend = False
     args.charge = 0

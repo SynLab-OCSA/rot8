@@ -147,13 +147,6 @@ class TestLoggerSemantics:
         log.warning.assert_called_once()
         log.critical_error.assert_called_once()
 
-    def test_cli_resource_warning(self) -> None:
-        """Warn about insufficient resources."""
-        log = Logger("test", level=logging.INFO)
-        log.warning = MagicMock()
-        log.cli_resource_warning(4, 4)
-        log.warning.assert_called_once()
-
     def test_job_start_local(self) -> None:
         """Log several lines for a local job start."""
         log = Logger("test", level=logging.INFO)

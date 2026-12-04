@@ -1,36 +1,39 @@
 # Quickstart
 
-This tutorial walks through a complete rot8 run, from setup to report
-generation, using a small organic molecule.
+This tutorial runs the complete workflow on the conformational ensemble of an
+atropisomeric compound, with AIMNet2 for both the path search and the
+optimisations.
 
 ## Prerequisites
 
-- A working Python environment with rot8 installed
-- Model weights for your chosen ML engine (or a functional QM program for
-  ensemble-analyzer)
-- An input ensemble XYZ file and a protocol JSON file
+1. Rot8 installed, with the AIMNet2 model `aimnet2_wb97m_d3_0.pt` in
+   `~/.ensemble_analyzer/models/aimnet/` ([Installation](../installation.md)).
+2. `ensemble.xyz`: the conformers of the molecule in a multi-frame XYZ file
+   (e.g. from CREST, GOAT or RDKit). The first conformer defines the reference
+   configuration about the axis.
 
-## 1. Prepare your files
+## Step 1: check the setup
 
-### Ensemble XYZ file
-
-Create a multi-frame XYZ file with your conformers. Each frame must have a
-comment line (typically blank or with energy information):
-
-```text
-12
-comment line 1
-C         -0.500000        0.000000        0.000000
-C          0.500000        0.000000        0.000000
-H         -1.000000        0.000000        0.890000
-...
-12
-comment line 2
-C         -0.450000        0.100000        0.050000
-...
+```bash
+rotobond --help
 ```
 
-### Protocol file
+The help of `--engine` lists the engines and models that were found.
+
+## Step 2: choose the dihedral
+
+Identify the four atoms $i$–$j$–$k$–$l$ of the dihedral angle, where $j$–$k$
+is the rotating bond and $i$, $l$ are substituents of $j$ and $k$. Indices
+are **0-based**: subtract 1 from the numbering of viewers that count from 1
+(GaussView, Avogadro, ChimeraX serial numbers).
+
+:::{tip}
+The ChimeraX interface ([ChimeraX](../user_guide/chimerax.md)) shows the
+dihedral value of the picked atoms and checks that $j$–$k$ is a rotatable
+bond.
+:::
+
+## Step 3: define the protocol
 
 Create `protocol.json`:
 
@@ -40,53 +43,30 @@ Create `protocol.json`:
         "calculator": "aimnet",
         "functional": "aimnet2_wb97m_d3_0.pt",
         "opt": true,
-        "freq": true,
-        "fmax": 0.05
+        "freq": true
     }
 }
 ```
 
-## 2. Run rot8
+The path search uses the same model, taken from the first optimisation step.
+
+## Step 4: run
 
 ```bash
-rot8 ensemble.xyz --protocol protocol.json -d 1 2 3 4 \
-    -a 120 -im 6 --engine aimnet --cpu 8
+rot8 ensemble.xyz --protocol protocol.json -d 11 6 0 5 --cpu 8
 ```
 
-This scans the dihedral 1-2-3-4 with 120° steps, using 6 NEB images per step
-and AIMNet2 as the calculator.
+Rot8 optimises the ensemble, rotates the dihedral through a full turn, with a
+step that follows from the hybridisation of $j$ and $k$, validates the TSs and
+writes the report. The progress is written to `rot8.out`.
 
-## 3. Monitor the run
+## Step 5: read the results
 
-rot8 logs progress to the console and to `rot8.out`. Key phases are colour-
-coded:
+* `report_GS_TS.txt`: energies of every conformer, Boltzmann-weighted averages
+  and minima of every ensemble, TS − GS tables
+  ([Output files](../user_guide/output.md)).
+* `all_GS.xyz`, `all_TS.xyz`: all GS and validated TS structures.
+* `step_*_TS/imag_mode_conf_N.xyz`: animations of the imaginary modes.
 
-- `[STARTUP]` — initial configuration
-- `[INIT_OPT]` — initial ground-state optimization
-- `[ROTATION]` — NEB rotation steps
-- `[TS_OPT]` — transition state optimization
-- `[TS_CHECK]` — transition state validation
-- `[PCA]` — principal component analysis
-- `[REPORT]` — report generation
-
-## 4. Generate report
-
-After the run completes, the report is automatically written to
-`report_GS_TS.txt`. To regenerate it later:
-
-```bash
-rot8_tscheck . -d <i> <j> <k> <l>
-```
-
-## 5. View results
-
-The key output files:
-
-| File | Description |
-|------|-------------|
-| `report_GS_TS.txt` | Full barrier report |
-| `step_*_TS/good_TS.xyz` | Validated TS structures |
-| `step_*_TS/final_ensemble.xyz` | TS optimization results |
-| `step_*_GS/final_ensemble.xyz` | Product optimization results |
-| `final_pca/clustered.xyz` | PCA-clustered structures |
-| `rot8.out` | Detailed run log |
+Compare $\Delta H^{\ddagger}$ with experimental barriers and use it to assign
+the LaPlante class ([Theoretical Background](../theory.md)).

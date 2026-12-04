@@ -13,6 +13,8 @@ from rotobond.core.topology import get_topology_constraints, get_moving_fragment
 from enan_calculators import get_ase_calculator
 from pathlib import Path
 
+from rotobond.utils.path_energies import save_image_energies, save_path_energies
+
 
 def convert_to_single_point(atoms: Atoms) -> Atoms:
     """Return a copy of ``atoms`` with no calculator attached."""
@@ -150,6 +152,7 @@ class Rot8Workflow:
 
             if self.settings.path_method == "scan":
                 energies = np.array([img.get_potential_energy() for img in images])
+                save_path_energies(self.work_dir / "initial_path.xyz", energies)
                 ts_idx = int(np.argmax(energies[1:-1])) + 1 if len(images) > 2 else len(images) - 1
                 ts_geom = images[ts_idx]
                 energy = float(energies[ts_idx])
@@ -158,6 +161,8 @@ class Rot8Workflow:
                 prod = convert_to_single_point(images[-1])
                 self.logger.workflow_step("WORKFLOW COMPLETED")
                 return ts_geom, energy, prod
+
+            save_image_energies(self.work_dir / "initial_path.xyz", images)
 
             try:
                 optimized_path, ts_idx, energy = self.neb_manager.run_neb(images)

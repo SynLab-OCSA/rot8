@@ -169,7 +169,6 @@ rot8 <ensemble.xyz> --protocol <protocol.json> -d <i> <j> <k> <l> [options]
 | `--charge` | Molecular charge (default: 0) |
 | `-m N` | Multiplicity (default: 1) |
 | `--cpu N` | Max total CPUs (default: 8) |
-| `--min-cpu N` | Max CPUs per job (default: 4) |
 | `-s SOLVENT` | Solvent model (engine-dependent) |
 | `-T TEMP` | Temperature in K (default: 298.15) |
 
@@ -193,7 +192,6 @@ rotobond <input.xyz> -i <j> <k> <l> [options]
 | `--charge` | Molecular charge (default: 0) |
 | `-m N` | Multiplicity (default: 1) |
 | `--cpu N` | Max total CPUs (default: 8) |
-| `--min-cpu N` | Max CPUs per job (default: 4) |
 
 ### rot8_tscheck — TS Check + Report Generator
 

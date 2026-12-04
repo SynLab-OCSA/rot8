@@ -15,6 +15,7 @@ from pathlib import Path
 from rotobond.logger.logger import Logger
 from rotobond.utils.silencer import silence_calculator
 from rotobond.utils.constants import EV_TO_KCAL
+from rotobond.utils.path_energies import save_path_energies
 from rotobond.core.transform import apply_rodrigues_rotation
 from rotobond.managers.optimization_manager import OptimizationManager
 
@@ -301,6 +302,7 @@ class NEBManager:
         idx_ts = int(np.argmax(energies[1:-1])) + 1
 
         write(mep_path, images, format='xyz')
+        save_path_energies(mep_path, energies)
         self._dump_plot(energies, plot_path)
 
         return images, idx_ts, max(energies)

@@ -192,12 +192,5 @@ def parse_arguments() -> argparse.Namespace:
         help="Maximum total cpu to allocate. (default: %(default)s)"
     )
 
-    resource_group.add_argument(
-        "--min-cpu",
-        type=int,
-        default=4,
-        help="Maximum number of cpu to allocate per single job. (default: %(default)s)"
-    )
-
     args: argparse.Namespace = parser.parse_args()
     return validate_arguments(parser, args, valid_methods)

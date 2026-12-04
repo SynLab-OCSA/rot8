@@ -422,7 +422,6 @@ class TestRot8Runner:
         ns.fmax_ci = 0.15
         ns.fmax_prerelax = 0.50
         ns.cpu = 8
-        ns.min_cpu = 4
         ns.dihedral_indices = [0, 1, 2, 3]
         ns.n_images = 6
         ns.angle = 180.0
