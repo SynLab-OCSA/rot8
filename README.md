@@ -31,7 +31,7 @@
 
 ### Requirements
 - **Python** ≥ 3.12
-- **Core**: ASE, NumPy, SciPy, tabulate
+- **Core**: ASE, NumPy, SciPy, tabulate, ensemble-analyzer ≥ 1.3.0
 - **ML Engines**: aimnet2, tblite, fairchem-core (engine-dependent)
 
 ### From PyPI
@@ -50,8 +50,8 @@ pip install --no-deps -e pygsm   # optional, only for --path-method gsm (pyGSM f
 ```
 
 ### Dependencies
-The main dependencies, ensemble-analyzer included, are resolved via `pyproject.toml`
-and installed automatically from PyPI (`pip install ensemble-analyzer` to install it alone).
+The main dependencies, ensemble-analyzer ≥ 1.3.0 included, are resolved via `pyproject.toml`
+and installed automatically from PyPI by `pip install rot8` (`pip install "ensemble-analyzer>=1.3.0"` to install it alone).
 
 ### ML Calculator Engines
 

@@ -10,7 +10,7 @@ description = "Automated Rotational Barrier Search"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-# ensemble-analyzer >= 1.3 needs Python 3.12
+# ensemble-analyzer >= 1.3.0 needs Python 3.12
 requires-python = ">=3.12"
 authors = [
     { name = "Andrea Pellegrini", email = "andrea.pellegrini15@unibo.it" },
@@ -33,7 +33,7 @@ dependencies = [
     "scipy",
     "aimnet",
     "fairchem-core",
-    "ensemble-analyzer>=1.3",
+    "ensemble-analyzer>=1.3.0",
 ]
 
 [project.urls]
