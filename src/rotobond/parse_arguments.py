@@ -1,6 +1,7 @@
 """Command-line argument parsing and validation for rotobond."""
 
 import argparse
+from importlib.metadata import version as _pkg_version
 
 from rotobond.managers.config import get_dynamic_methods
 
@@ -191,6 +192,11 @@ def parse_arguments() -> argparse.Namespace:
         default=8,
         help="Maximum total cpu to allocate. (default: %(default)s)"
     )
+
+    # version from the git tag (setuptools-scm): X.Y.Z on a release, X.Y+1.0.devN after it
+    parser.add_argument("-v", "--version", action="version",
+                        version=f"rotobond (rot8) {_pkg_version('rot8')}",
+                        help="Show the version number and exit")
 
     args: argparse.Namespace = parser.parse_args()
     return validate_arguments(parser, args, valid_methods)

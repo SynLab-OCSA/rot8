@@ -2,6 +2,7 @@
 
 import argparse
 import sys
+from importlib.metadata import version as _pkg_version
 # WARNING: private API from ensemble_analyzer — fragile across updates
 from ensemble_analyzer._parser_arguments import print_help_protocol, print_help_threshold
 
@@ -66,6 +67,9 @@ def parse_arguments() -> argparse.Namespace:
     help_group.add_argument("-h", "--help", action="help", help="Show this help message")
     help_group.add_argument("-h-p", "--help-protocol", action="store_true", help="Format correctly the protocol JSON-file")
     help_group.add_argument("-h-t", "--help-threshold", action="store_true", help="Format correctly the threshold JSON-file")
+    # version from the git tag (setuptools-scm): X.Y.Z on a release, X.Y+1.0.devN after it
+    help_group.add_argument("-v", "--version", action="version", version=f"rot8 {_pkg_version('rot8')}",
+                            help="Show the version number and exit")
 
     a = sys.argv
     if "-h-p" in a or "--help-protocol" in a:
