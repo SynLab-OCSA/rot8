@@ -33,6 +33,23 @@ def _flag_given(flag: str) -> bool:
     return any(a == flag or a.startswith(flag + "=") for a in sys.argv[1:])
 
 
+def _has_structures(xyz: str) -> bool:
+    """Check whether an XYZ file exists and holds at least one structure.
+
+    Args:
+        xyz: Path to the XYZ file.
+
+    Returns:
+        True if the file starts with an atom count.
+
+    """
+    if not os.path.isfile(xyz):
+        return False
+    with open(xyz) as f:
+        first = f.readline().strip()
+    return first.isdigit() and int(first) > 0
+
+
 class Orchestrator:
     """Orchestrator for the full rotational barrier search workflow.
 
@@ -161,6 +178,14 @@ class Orchestrator:
             rot_dir = f"{step_prefix}_rot"
             ts_ensemble, prod_ensemble = self.rot8_runner.rotate(gs_ensemble, self.dihedral, self.angle_step, rot_dir)
             self.logger.rot8_done()
+
+            # The path search can fail for every conformer (e.g. SE-GSM with no driving
+            # coordinate): no CI file, hence no TS and no product to carry on from. Stop
+            # the rotation here; TS check, report and GS files use the steps already done.
+            if not _has_structures(ts_ensemble):
+                self.logger.warn(f"    {self.logger.ARROW} Path search failed for step {step:03d} "
+                                 f"(no CI structures in {rot_dir}): rotation stopped here")
+                break
 
             # TS Optimization (with optional frozen pre-optimization)
             ts_dir = f"{step_prefix}_TS"
