@@ -149,6 +149,38 @@ class TestOrchestrator:
         ensembles_list = call_args[0]
         assert len(ensembles_list) > 0
 
+    @patch("rot8.core.orchestrator.EnAnRunner")
+    @patch("rot8.core.orchestrator.Rot8Runner")
+    def test_failed_path_search_stops_rotation(
+        self, mock_rot8_cls: MagicMock, mock_enan_cls: MagicMock, mock_args: MagicMock,
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Stop the rotation, without crashing, when the path search writes no CI file."""
+        mock_enan, mock_rot8 = self._setup_orch_test(mock_rot8_cls, mock_enan_cls, mock_args, tmp_path)
+        mock_rot8.rotate.return_value = (str(tmp_path / "missing_CI.xyz"), str(tmp_path / "missing_prod.xyz"))
+        monkeypatch.chdir(tmp_path)
+
+        from rot8.core.orchestrator import Orchestrator
+        orch = Orchestrator(mock_args)
+        orch.logger = MagicMock()
+        orch.run()
+
+        assert mock_rot8.rotate.call_count == 1
+        modes = [c.kwargs.get("mode") for c in mock_enan.optimize.call_args_list]
+        assert modes == ["min"]            # initial GS only: no TS or product optimisation
+        assert any("Path search failed" in str(c) for c in orch.logger.warn.call_args_list)
+
+    def test_has_structures(self, tmp_path: Path) -> None:
+        """Accept an XYZ with an atom count; reject a missing or empty file."""
+        from rot8.core.orchestrator import _has_structures
+        good = tmp_path / "ci.xyz"
+        good.write_text("1\nE -1.0\nH 0 0 0\n")
+        empty = tmp_path / "empty.xyz"
+        empty.write_text("")
+        assert _has_structures(str(good))
+        assert not _has_structures(str(empty))
+        assert not _has_structures(str(tmp_path / "missing.xyz"))
+
 
 class TestProtocolCalculatorSelection:
     """'-m' is --mult in rot8: it must not count as an explicit --method."""
