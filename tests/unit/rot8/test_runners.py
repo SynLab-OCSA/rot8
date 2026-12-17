@@ -280,6 +280,20 @@ class TestBuildFrozenProtocol:
         assert "constraints" not in ts_step
         assert "fmax" not in ts_step
 
+    def test_no_prune_on_both_steps(self, tmp_path: Path) -> None:
+        """Disable energy-window pruning on the constrained step and on the TS step."""
+        protocol_file = tmp_path / "simple.json"
+        protocol_file.write_text(json.dumps({
+            "0": {"opt": True, "freq": True}
+        }))
+        result = EnAnRunner._build_frozen_protocol(
+            str(protocol_file), str(tmp_path), [0, 1, 2, 3]
+        )
+        with open(result) as f:
+            data = json.load(f)
+        assert data["0"]["no_prune"] is True
+        assert data["1"]["no_prune"] is True
+
     def test_fmax_from_protocol(self, tmp_path: Path) -> None:
         """Derive constrained-step fmax from the protocol thresholds."""
         protocol_file = tmp_path / "with_fmax.json"

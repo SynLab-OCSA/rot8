@@ -107,6 +107,10 @@ class EnAnRunner:
         - a constrained optimisation with the dihedral/atoms fixed and a relaxed fmax
         - a TS optimisation with ``"ts": true``
 
+        Both steps carry ``"no_prune": true``: the TS candidates come from different
+        paths, and an energy window would keep the paths that never rotated (lowest
+        energy) and drop the real barriers.
+
         Args:
             protocol_path: Path to the original protocol JSON.
             outdir: Output directory for the frozen protocol.
@@ -129,6 +133,7 @@ class EnAnRunner:
                 existing = constrained.get("constraints", [])
                 constrained["constraints"] = existing + freeze_constraints
                 constrained["fmax"] = orig_fmax * 1.25
+                constrained["no_prune"] = True
                 new_protocol[str(idx)] = constrained
                 idx += 1
                 ts_step = dict(step)
