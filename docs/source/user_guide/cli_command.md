@@ -38,6 +38,15 @@ rot8 <ensemble.xyz> --protocol <protocol.json> -d i j k l [options]
 * **`--fix`** (`dihedral` | `atom`)
     What `--freeze` constrains: the dihedral angle (default) or its four atoms.
 
+* **`--ts-mode`**
+    ORCA only: the TS optimisation follows the rotating dihedral
+    (`%geom TS_Mode {D i j k l} end`, 0-based indices from `-d`) instead of the
+    lowest Hessian eigenmode, which may belong to another soft motion. Default: off.
+
+* **`--recalc-hess`** (int, default off)
+    ORCA only: recompute the exact Hessian every N cycles of the TS optimisation
+    (`Recalc_Hess N`). Other calculators are left unchanged by both options.
+
 The rotation step is **not** an option: it follows from the hybridisation of
 $j$ and $k$ (180°, 60° and 120° for sp²–sp², sp²–sp³ and sp³–sp³ bonds).
 
@@ -95,7 +104,7 @@ See [Transition-state validation](ts_validation.md).
 ## Path-search calculator
 
 * **`--engine`** (str)
-    `aimnet`, `uma`, `fairchem`, `mace` or `tblite`. Default: the calculator
+    `aimnet`, `uma`, `fairchem`, `mace`, `tblite` or `orca`. Default: the calculator
     of the first optimisation step of the protocol, if supported; otherwise
     `aimnet` ([Protocol](protocol.md#calculator-of-the-path-search)).
 
@@ -106,6 +115,21 @@ See [Transition-state validation](ts_validation.md).
 
 * **`--task`** (str)
     UMA/FAIRChem task (e.g. `omol`) or MACE head (default: model default).
+
+* **`--basis`** (str)
+    Basis set when ORCA drives the path search (`--engine orca`), e.g. `def2-SVP`.
+    Required with `--engine orca`.
+
+* **`--add-input`** (str)
+    Extra ORCA input for the path search, as in the EnAn protocol: keywords
+    after `!`, or `%` blocks (e.g. `'! D3BJ RIJCOSX def2/J'`).
+
+    With `--engine orca` the scan, DyNEB and SE-GSM run on the ORCA surface
+    through the EnAn calculator (one `EnGrad` job per gradient, restarted from the
+    previous `orca.gbw` in `conf_NNN/orca/`), e.g. a B3LYP relaxed scan followed by
+    the EnAn TS optimisation of the highest image:
+    `rot8 ensemble.xyz --protocol protocol_dft.json -d 4 0 5 6 --path-method scan
+    --engine orca --method B3LYP --basis def2-SVP --add-input '! D3BJ'`.
 
 * **`--fmax-prerelax`** (float)
     Force threshold of the DyNEB pre-relaxation, eV Å⁻¹ (default: `0.50`).

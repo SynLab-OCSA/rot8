@@ -516,3 +516,59 @@ class TestRot8Runner:
 
         with pytest.raises(RuntimeError, match="every conformer"):
             runner.correct([h2o_atoms.copy()], [0, 1, 2, 3], mock_logger, work_dir=str(tmp_path))
+
+
+class TestTsMode:
+    """ORCA TS steps follow the rotating dihedral (TS_Mode) and optionally recompute the Hessian."""
+
+    def _frozen(self, tmp_path: Path, step: dict, recalc_hess: int | None = None,
+                ts_mode: bool = True) -> dict:
+        """Build a frozen protocol from one step and return it as a dict."""
+        protocol_file = tmp_path / "p.json"
+        protocol_file.write_text(json.dumps({"0": step}))
+        result = EnAnRunner._build_frozen_protocol(
+            str(protocol_file), str(tmp_path), [4, 0, 5, 6], recalc_hess=recalc_hess, ts_mode=ts_mode
+        )
+        return json.loads(Path(result).read_text())
+
+    def test_orca_ts_step_gets_ts_mode(self, tmp_path: Path) -> None:
+        """Add TS_Mode with the 0-based dihedral to the ORCA TS step only."""
+        data = self._frozen(tmp_path, {"opt": True, "functional": "r2scan-3c"})
+        assert "TS_Mode {D 4 0 5 6} end" in data["1"]["add_input"]
+        assert "Recalc_Hess" not in data["1"]["add_input"]
+        assert "TS_Mode" not in data["0"].get("add_input", "")      # constrained step untouched
+
+    def test_ts_mode_off_by_default(self, tmp_path: Path) -> None:
+        """Without ts_mode, add only Recalc_Hess (or nothing)."""
+        assert "add_input" not in self._frozen(tmp_path, {"opt": True}, ts_mode=False)["1"]
+        add = self._frozen(tmp_path, {"opt": True}, recalc_hess=3, ts_mode=False)["1"]["add_input"]
+        assert "Recalc_Hess 3" in add and "TS_Mode" not in add
+
+    def test_recalc_hess(self, tmp_path: Path) -> None:
+        """Add Recalc_Hess N when requested, keeping the user's add_input."""
+        data = self._frozen(tmp_path, {"opt": True, "add_input": "\n%geom maxstep 0.05 end\n"}, recalc_hess=5)
+        add = data["1"]["add_input"]
+        assert add.startswith("\n%geom maxstep 0.05 end\n")
+        assert "Recalc_Hess 5" in add and "TS_Mode {D 4 0 5 6} end" in add
+
+    @pytest.mark.parametrize("calc", ["aimnet", "uma", "gaussian", "nwchem"])
+    def test_other_calculators_untouched(self, tmp_path: Path, calc: str) -> None:
+        """Leave non-ORCA steps alone (no TS_Mode in Gaussian; ML optimisers ignore it)."""
+        data = self._frozen(tmp_path, {"opt": True, "calculator": calc}, recalc_hess=5)
+        assert "add_input" not in data["1"]
+
+    def test_user_ts_mode_not_repeated(self, tmp_path: Path) -> None:
+        """Do not add a second TS_Mode when the protocol already has one."""
+        user = "\n%geom TS_Mode {B 1 2} end end\n"
+        data = self._frozen(tmp_path, {"opt": True, "add_input": user})
+        assert data["1"]["add_input"] == user
+
+    def test_inject_ts(self, tmp_path: Path) -> None:
+        """Apply TS_Mode in the non-frozen TS protocol too."""
+        protocol_file = tmp_path / "p.json"
+        protocol_file.write_text(json.dumps({"0": {"opt": True}, "1": {"opt": False}}))
+        result = EnAnRunner._inject_ts(str(protocol_file), str(tmp_path), [1, 2, 3, 4], 10)
+        data = json.loads(Path(result).read_text())
+        assert "TS_Mode {D 1 2 3 4} end" in data["0"]["add_input"]
+        assert "Recalc_Hess 10" in data["0"]["add_input"]
+        assert "add_input" not in data["1"]

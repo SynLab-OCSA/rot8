@@ -6,6 +6,9 @@ from typing import Self
 
 from enan_calculators import get_models_dir
 
+# QM engines driven through enan_calculators (method = functional, needs --basis)
+QM_ENGINES: tuple[str, ...] = ("orca",)
+
 
 @dataclass
 class WorkflowSettings:
@@ -31,6 +34,9 @@ class WorkflowSettings:
         extend: Whether to upsample the NEB path with additional
             interpolated images.
         path_method: Path search strategy ("scan", "neb" or "gsm").
+        basis: Basis set for QM engines (ORCA), e.g. "def2-SVP".
+        add_input: Extra ORCA input (keywords or %blocks) for the path search.
+        cpu: Cores given to the QM engine (ORCA %pal).
 
     """
 
@@ -48,6 +54,9 @@ class WorkflowSettings:
     task: str | None = None
     extend: bool = False
     path_method: str = "neb"  # "scan" | "neb" | "gsm"
+    basis: str | None = None
+    add_input: str = ""
+    cpu: int = 1
 
     @classmethod
     def from_args(cls, args: argparse.Namespace) -> Self:
@@ -80,7 +89,7 @@ def get_dynamic_methods() -> dict[str, list[str]]:
         Dict of engine -> list of method names.
 
     """
-    methods = {"tblite": ["GFN1-xTB", "GFN2-xTB", "IPEA1-xTB"]}
+    methods: dict[str, list[str]] = {"tblite": ["GFN1-xTB", "GFN2-xTB", "IPEA1-xTB"]}
 
     aimnet_dir = get_models_dir("aimnet")
     if aimnet_dir.exists():

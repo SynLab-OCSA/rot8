@@ -91,3 +91,25 @@ class TestGetMovingFragment:
         """Return each fragment index only once."""
         fragment = get_moving_fragment(ethanol_atoms, 0, 1)
         assert len(fragment) == len(set(fragment))
+
+
+class TestBrokenBonds:
+    """broken_bonds flags real cleavages, not the stretching of a rotational TS."""
+
+    def test_intact(self) -> None:
+        """A rigid rotation (or small stretch) breaks nothing."""
+        from ase.build import molecule
+        from rotobond.core.topology import broken_bonds
+        ref = molecule("CH3CH2OH")
+        new = ref.copy()
+        new.positions *= 1.05
+        assert broken_bonds(ref, new) == []
+
+    def test_cleaved_bond(self) -> None:
+        """Pulling an H away is reported as a broken C-H bond."""
+        from ase.build import molecule
+        from rotobond.core.topology import broken_bonds
+        ref = molecule("CH4")
+        new = ref.copy()
+        new.positions[1] = ref.positions[0] + 3.0 * (ref.positions[1] - ref.positions[0])
+        assert broken_bonds(ref, new) == [(0, 1)]

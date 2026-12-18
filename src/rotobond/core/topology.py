@@ -29,6 +29,30 @@ def get_chemical_bonds(atoms: Atoms) -> list[list[int]]:
     return bonds
 
 
+def broken_bonds(reference: Atoms, atoms: Atoms, scale: float = 1.35) -> list[tuple[int, int]]:
+    """Bonds of ``reference`` that are broken in ``atoms`` (same atom order).
+
+    A bond is broken when its length exceeds ``scale`` times the sum of the
+    natural (covalent) radii, e.g. 2.0 A for C-C and 1.4 A for C-H: far beyond
+    the stretching of a rotational TS, so only real bond cleavages are caught.
+
+    Args:
+        reference: Structure whose bonds are checked (e.g. the reactant).
+        atoms: Structure to test (e.g. a TS guess or a product).
+        scale: Multiple of the covalent-radii sum above which a bond is broken.
+
+    Returns:
+        Sorted list of broken (i, j) pairs, empty if the connectivity is intact.
+
+    """
+    radii = natural_cutoffs(reference)
+    broken = set()
+    for i, j in get_chemical_bonds(reference):
+        if atoms.get_distance(i, j) > scale * (radii[i] + radii[j]):
+            broken.add((min(i, j), max(i, j)))
+    return sorted(broken)
+
+
 def get_dihedral_cluster_indices(atoms: Atoms, j: int, k: int) -> list[int]:
     """Find indices of atoms bonded to the central dihedral atoms.
 

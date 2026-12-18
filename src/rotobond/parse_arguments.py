@@ -3,7 +3,7 @@
 import argparse
 from importlib.metadata import version as _pkg_version
 
-from rotobond.managers.config import get_dynamic_methods
+from rotobond.managers.config import QM_ENGINES, get_dynamic_methods
 
 
 def _engine_help(valid_methods: dict[str, list[str]]) -> str:
@@ -11,6 +11,7 @@ def _engine_help(valid_methods: dict[str, list[str]]) -> str:
     help_str = "Calculator engine to use. Supported engines and methods:\n"
     for engine, methods in valid_methods.items():
         help_str += f"  - {engine}: {', '.join(methods)}\n"
+    help_str += "  - orca: any functional as --method, with --basis (and --add-input)\n"
     help_str += "\nTo add new models, place the weights (.pt, .jpt or .model) in:\n"
     help_str += "  ~/.ensemble_analyzer/models/<engine_name>/\n"
     help_str += "or set ENAN_MODELS_DIR (or ROT8_MODELS_DIR) for a custom shared path.\n"
@@ -43,6 +44,10 @@ def validate_arguments(
     if valid_methods is None:
         valid_methods = get_dynamic_methods()
 
+    if args.engine in QM_ENGINES:
+        if not getattr(args, "basis", None):
+            parser.error(f"Engine '{args.engine}' needs --basis (e.g. --basis def2-SVP).")
+        return args
     if args.engine not in valid_methods:
         parser.error(
             f"Engine '{args.engine}' has no models available. Place the weights in "
@@ -151,7 +156,7 @@ def parse_arguments() -> argparse.Namespace:
     calc_group.add_argument(
         "-e", "--engine",
         type=str,
-        choices=list(valid_methods.keys()),
+        choices=list(valid_methods.keys()) + list(QM_ENGINES),
         default="aimnet",
         help=_engine_help(valid_methods)
     )
@@ -168,6 +173,20 @@ def parse_arguments() -> argparse.Namespace:
         type=str,
         default=None,
         help="Task (UMA/FAIRChem, e.g. 'omol') or head (MACE) of the model (default: model default)"
+    )
+
+    calc_group.add_argument(
+        "--basis",
+        type=str,
+        default=None,
+        help="Basis set for QM engines (orca), e.g. def2-SVP (default: %(default)s)"
+    )
+
+    calc_group.add_argument(
+        "--add-input",
+        type=str,
+        default="",
+        help="Extra ORCA input for the path search (ORCA input lines: '! keywords' or %%blocks), e.g. '! D3BJ RIJCOSX def2/J'"
     )
 
     calc_group.add_argument(

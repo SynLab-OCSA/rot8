@@ -48,7 +48,7 @@ class TestWorkflowSettings:
         assert s.n_images == 8
         assert s.engine == "tblite"
         assert s.extend is True
-        assert not hasattr(s, "cpu")
+        assert s.cpu == 8
         assert not hasattr(s, "input_file")
 
     def test_from_args_empty_namespace(self) -> None:

@@ -3,13 +3,14 @@
 import os
 import numpy as np
 from ase import Atoms
+from ase.calculators.calculator import Calculator
 from ase.io import write
 
 from rotobond.logger.logger import Logger
 from rotobond.managers.config import WorkflowSettings
 from rotobond.managers.neb_manager import NEBManager
 from rotobond.managers.optimization_manager import OptimizationManager
-from rotobond.core.topology import get_topology_constraints, get_moving_fragment
+from rotobond.core.topology import broken_bonds, get_topology_constraints, get_moving_fragment
 from enan_calculators import get_ase_calculator
 from pathlib import Path
 
@@ -75,6 +76,28 @@ class Rot8Workflow:
 
         os.makedirs(self.work_dir, exist_ok=True)
 
+    def _calculator(self) -> Calculator:
+        """Build the ASE calculator of the path search through ``enan_calculators``.
+
+        ML engines take the model (and task); ORCA takes the functional as ``method``,
+        ``basis``, ``add_input`` and ``cpu``, runs in ``work_dir/orca`` (each call restarts
+        from the previous ``orca.gbw``) and computes the gradient (``EnGrad``) that the
+        optimisers, the NEB and SE-GSM need.
+        """
+        s = self.settings
+        if s.engine.lower() == "orca":
+            calc = get_ase_calculator(
+                "orca", charge=s.charge, mult=s.mult, method=s.method, solvent=s.solvent,
+                basis=s.basis, cpu=s.cpu, add_input=s.add_input,
+                directory=str(self.work_dir / "orca"),
+            )
+            calc.parameters["orcasimpleinput"] += " EnGrad"
+            return calc
+        return get_ase_calculator(
+            s.engine, charge=s.charge, mult=s.mult, method=s.method, solvent=s.solvent,
+            **({"task": s.task} if s.task else {}),
+        )
+
     def _save(self, filename: str, atoms: Atoms | list[Atoms]) -> None:
         """Save atoms to an XYZ file in the work directory.
 
@@ -101,6 +124,27 @@ class Rot8Workflow:
         Returns:
             Tuple of (ts_geometry, ts_energy, product_geometry).
 
+        Raises:
+            RuntimeError: If the path search broke a bond of the reactant in the TS
+                guess or in the product (the next rotation step would start from
+                another molecule).
+
+        """
+        ts_geom, energy, prod, reactant = self._search()
+        for label, geom in (("TS guess", ts_geom), ("product", prod)):
+            broken = broken_bonds(reactant, geom)
+            if broken:
+                pairs = ", ".join(f"{a}-{b}" for a, b in broken)
+                self.logger.error(f"{self.settings.path_method} path broke bonds {pairs} in the {label}")
+                raise RuntimeError(f"Path search broke bonds {pairs} in the {label}: no TS for this conformer.")
+        return ts_geom, energy, prod
+
+    def _search(self) -> tuple[Atoms, float, Atoms, Atoms]:
+        """Run topology analysis, reactant optimisation and the path search.
+
+        Returns:
+            Tuple of (ts_geometry, ts_energy, product_geometry, optimised reactant).
+
         """
         self.logger.info(f"{self.logger.ARROW} Workflow Started in {self.work_dir}")
 
@@ -117,14 +161,7 @@ class Rot8Workflow:
             )
 
         with self.logger.track_workflow_step("REACTANT OPTIMIZATION", step_num=2):
-            self.atoms.calc = get_ase_calculator(
-                self.settings.engine,
-                charge=self.settings.charge,
-                mult=self.settings.mult,
-                method=self.settings.method,
-                solvent=self.settings.solvent,
-                **({"task": self.settings.task} if self.settings.task else {}),
-            )
+            self.atoms.calc = self._calculator()
             reactant = self.opt_manager.run_optimization(self.atoms, "Reactant")
             self._save("reactant_opt.xyz", reactant)
 
@@ -135,7 +172,7 @@ class Rot8Workflow:
                 self._save("ts_opt.xyz", ts_geom)
                 self._save("product_opt.xyz", prod)
             self.logger.workflow_step("WORKFLOW COMPLETED")
-            return convert_to_single_point(ts_geom), energy, convert_to_single_point(prod)
+            return convert_to_single_point(ts_geom), energy, convert_to_single_point(prod), reactant
 
         with self.logger.track_workflow_step(f"NEB OPTIMIZATION ({self.settings.n_images} IMAGES)", step_num=3):
             images = self.neb_manager.create_optimized_neb_images(
@@ -160,7 +197,7 @@ class Rot8Workflow:
                 ts_geom = convert_to_single_point(ts_geom)
                 prod = convert_to_single_point(images[-1])
                 self.logger.workflow_step("WORKFLOW COMPLETED")
-                return ts_geom, energy, prod
+                return ts_geom, energy, prod, reactant
 
             save_image_energies(self.work_dir / "initial_path.xyz", images)
 
@@ -180,7 +217,7 @@ class Rot8Workflow:
         ts_geom = convert_to_single_point(ts_geom)
         prod = convert_to_single_point(images[-1])
 
-        return ts_geom, energy, prod
+        return ts_geom, energy, prod, reactant
 
 
 def _run_gsm(reactant: Atoms, dihedral: list[int], angle: float, work_dir: Path) -> tuple[Atoms, Atoms]:
@@ -200,7 +237,8 @@ def _run_gsm(reactant: Atoms, dihedral: list[int], angle: float, work_dir: Path)
         Tuple of (TS node, last node), both with the reactant calculator attached.
 
     Raises:
-        RuntimeError: If SE-GSM ends early without locating a TS.
+        RuntimeError: If ``j`` or ``k`` has no other bonded neighbour (nothing to drive),
+            or if SE-GSM ends early without locating a TS.
 
     """
     import contextlib
@@ -235,6 +273,12 @@ def _run_gsm(reactant: Atoms, dihedral: list[int], angle: float, work_dir: Path)
             for a in sorted(top.neighbors(j)) if a != k
             for m in sorted(top.neighbors(k)) if m != j
         ]
+        if not driving:
+            raise RuntimeError(
+                f"SE-GSM has no torsion to drive: atom {j} or {k} has no other bonded neighbour "
+                f"(neighbours of {j}: {sorted(int(x) for x in top.neighbors(j))}, of {k}: "
+                f"{sorted(int(x) for x in top.neighbors(k))}); the input molecule may be broken."
+            )
         lot = ASELoT.from_options(reactant.calc, geom=geom, states=[(1, 0)], gradient_states=[(1, 0)])
         pes = PES.from_options(lot=lot, ad_idx=0, multiplicity=1)
         prims = PrimitiveInternalCoordinates.from_options(xyz=xyz, atoms=gsm_atoms, addtr=True, topology=top)

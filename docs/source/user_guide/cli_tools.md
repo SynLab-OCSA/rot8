@@ -54,7 +54,8 @@ guess, the highest point of the path, not a verified TS.
 
 * **`-e`**, **`--engine`** (str)
     Engine (default: `aimnet`). Only the engines with models available are
-    accepted; `rotobond --help` lists them with their methods.
+    accepted; `rotobond --help` lists them with their methods. `orca` takes any
+    functional as `--method` and needs `--basis`.
 
 * **`-method`**, **`--method`** (str)
     Model file or method (default: `aimnet2_wb97m_d3_0.pt`). An unknown
@@ -62,6 +63,14 @@ guess, the highest point of the path, not a verified TS.
 
 * **`--task`** (str)
     UMA/FAIRChem task or MACE head.
+
+* **`--basis`** (str)
+    Basis set when ORCA drives the path search (`--engine orca`), e.g. `def2-SVP`.
+    Required with `--engine orca`.
+
+* **`--add-input`** (str)
+    Extra ORCA input for the path search, as in the EnAn protocol: keywords
+    after `!`, or `%` blocks (e.g. `'! D3BJ RIJCOSX def2/J'`).
 
 * **`--fmax-prerelax`**, **`--fmax-ci`** (float)
     DyNEB thresholds in eV Å⁻¹ (defaults: `0.50`, `0.15`).

@@ -131,3 +131,21 @@ def test_default_engine_without_models_exits_cleanly(monkeypatch: pytest.MonkeyP
 
     with pytest.raises(SystemExit):
         parse_arguments()
+
+
+class TestQMEngine:
+    """ORCA as path-search engine: any functional, --basis required."""
+
+    def test_orca_needs_basis(self) -> None:
+        """Exit when ORCA has no basis set."""
+        import argparse
+        ns = argparse.Namespace(engine="orca", method="B3LYP", basis=None)
+        with pytest.raises(SystemExit):
+            validate_arguments(argparse.ArgumentParser(), ns, valid_methods={"tblite": ["GFN2-xTB"]})
+
+    def test_orca_any_functional(self) -> None:
+        """Accept any functional for ORCA, without a model list."""
+        import argparse
+        ns = argparse.Namespace(engine="orca", method="B3LYP", basis="def2-SVP")
+        out = validate_arguments(argparse.ArgumentParser(), ns, valid_methods={"tblite": ["GFN2-xTB"]})
+        assert out.method == "B3LYP"

@@ -27,6 +27,12 @@ def parse_arguments() -> argparse.Namespace:
     input_group.add_argument("ensemble", type=str, help="Initial ensemble file (.xyz)")
     input_group.add_argument("--protocol", type=str, required=True, help="Protocol file used for all phases")
     input_group.add_argument("--freeze", action="store_true", help="Freeze dihedral during a preliminary optimization before TS search")
+    input_group.add_argument("--ts-mode", action="store_true",
+                             help="ORCA only: the TS optimisation follows the rotating dihedral "
+                                  "(TS_Mode {D i j k l}) instead of the lowest Hessian eigenmode")
+    input_group.add_argument("--recalc-hess", type=int, default=None, metavar="N",
+                             help="ORCA only: recompute the exact Hessian every N cycles of the TS optimisation "
+                                  "(Recalc_Hess). Default: off")
     input_group.add_argument("--fix", type=str, choices=["atom", "dihedral"], default="dihedral", help="Constraint type with --freeze: freeze dihedral angles (default) or individual atoms")
 
     geom_group = parser.add_argument_group("Geometry & Reaction Parameters")
@@ -55,6 +61,11 @@ def parse_arguments() -> argparse.Namespace:
     rot8_group.add_argument("--engine", type=str, default="aimnet", help="Calculator engine for Rot8 (default: %(default)s)")
     rot8_group.add_argument("--method", type=str, default="aimnet2_wb97m_d3_0.pt", help="Rot8 method (engine-dependent). Default: %(default)s")
     rot8_group.add_argument("--task", type=str, default=None, help="Task (UMA/FAIRChem, e.g. 'omol') or head (MACE) of the model. Default: model default")
+    rot8_group.add_argument("--basis", type=str, default=None,
+                            help="Basis set when --engine orca drives the path search, e.g. def2-SVP. Default: %(default)s")
+    rot8_group.add_argument("--add-input", type=str, default="",
+                            help="Extra ORCA input for the path search with --engine orca "
+                                 "(ORCA input lines: '! keywords' or %%blocks), e.g. '! D3BJ RIJCOSX def2/J'")
     rot8_group.add_argument("--fmax-ci", type=float, default=0.15, help="Force threshold for CI phase in eV/A (default: %(default)s)")
     rot8_group.add_argument("--fmax-prerelax", type=float, default=0.50, help="Force threshold for pre-relax in eV/A (default: %(default)s)")
 
@@ -78,4 +89,6 @@ def parse_arguments() -> argparse.Namespace:
         print_help_threshold()
 
     args = parser.parse_args()
+    if args.engine.lower() == "orca" and not args.basis:
+        parser.error("--engine orca needs --basis (e.g. --basis def2-SVP)")
     return args

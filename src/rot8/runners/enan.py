@@ -79,12 +79,47 @@ class EnAnRunner:
         return out_path
 
     @staticmethod
-    def _inject_ts(protocol_path: str, outdir: str) -> str:
+    def _add_ts_mode(step: dict[str, Any], dihedral: list[int] | None, recalc_hess: int | None) -> None:
+        """Make an ORCA OptTS step follow the rotating dihedral.
+
+        Adds ``%geom TS_Mode {D i j k l} end`` (and ``Recalc_Hess N`` when given) to the
+        step's ``add_input``, so that the optimiser maximises along the j-k torsion instead
+        of the lowest Hessian eigenmode, which may belong to another soft motion. ORCA only
+        (the default EnAn calculator): Gaussian has no mode-following by internal coordinate,
+        and other calculators are left untouched. Indices are 0-based, as rot8's ``-d`` and
+        ORCA. Keys already set by the user in ``add_input`` are not repeated.
+
+        Args:
+            step: TS optimisation step of the protocol, modified in place.
+            dihedral: Four-atom dihedral [i, j, k, l] (0-based), or None to skip TS_Mode.
+            recalc_hess: Recompute the exact Hessian every N OptTS cycles, or None.
+
+        """
+        if str(step.get("calculator", "orca")).lower() != "orca":
+            return
+        add_input = step.get("add_input") or ""
+        low = add_input.lower()
+        lines = []
+        if dihedral is not None and "ts_mode" not in low:
+            lines.append("  TS_Mode {D " + " ".join(str(int(a)) for a in dihedral) + "} end")
+        if recalc_hess and "recalc_hess" not in low:
+            lines.append(f"  Recalc_Hess {int(recalc_hess)}")
+        if lines:
+            step["add_input"] = add_input + "\n%geom\n" + "\n".join(lines) + "\nend\n"
+
+    @staticmethod
+    def _inject_ts(protocol_path: str, outdir: str, dihedral: list[int] | None = None,
+                   recalc_hess: int | None = None) -> str:
         """Inject ``"ts": true`` and ``"no_prune": true`` into every opt step of the protocol.
+
+        With ``dihedral`` (and ``recalc_hess``), ORCA steps also follow the rotating dihedral
+        (see :meth:`_add_ts_mode`).
 
         Args:
             protocol_path: Path to the original protocol JSON.
             outdir: Output directory for the TS protocol.
+            dihedral: Four-atom dihedral [i, j, k, l] (0-based) for ORCA TS_Mode, or None.
+            recalc_hess: ORCA Recalc_Hess interval, or None.
 
         Returns:
             Path to the ``protocol_ts.json`` file.
@@ -95,11 +130,13 @@ class EnAnRunner:
             if EnAnRunner._is_opt_step(step):
                 step["ts"] = True
                 step["no_prune"] = True
+                EnAnRunner._add_ts_mode(step, dihedral, recalc_hess)
         return EnAnRunner._dump_protocol(protocol, outdir, "protocol_ts.json")
 
     @staticmethod
     def _build_frozen_protocol(
         protocol_path: str, outdir: str, dihedral: list[int], fix_type: str = "dihedral",
+        recalc_hess: int | None = None, ts_mode: bool = False,
     ) -> str:
         """Build a frozen protocol with constrained + TS steps for each original opt step.
 
@@ -116,6 +153,8 @@ class EnAnRunner:
             outdir: Output directory for the frozen protocol.
             dihedral: Four-atom dihedral indices [i, j, k, l] for the constraint.
             fix_type: ``"dihedral"`` freezes the dihedral angle, ``"atom"`` freezes individual atoms.
+            recalc_hess: ORCA Recalc_Hess interval for the TS steps, or None.
+            ts_mode: ORCA TS steps follow the dihedral (TS_Mode, see :meth:`_add_ts_mode`).
 
         Returns:
             Path to the frozen protocol file.
@@ -140,6 +179,7 @@ class EnAnRunner:
                 ts_step["ts"] = True
                 ts_step["maxiter"] = 1000
                 ts_step["no_prune"] = True
+                EnAnRunner._add_ts_mode(ts_step, dihedral if ts_mode else None, recalc_hess)
                 new_protocol[str(idx)] = ts_step
                 idx += 1
             else:
@@ -195,11 +235,15 @@ class EnAnRunner:
         abs_protocol = os.path.abspath(protocol)
         abs_outdir = os.path.abspath(output_dir)
 
+        ts_mode = bool(getattr(self.base_args, "ts_mode", False))
+        recalc_hess = getattr(self.base_args, "recalc_hess", None)
         with work_in_dir(abs_outdir):
             if mode == "ts":
-                abs_protocol = self._inject_ts(abs_protocol, ".")
+                abs_protocol = self._inject_ts(abs_protocol, ".", self.base_args.dihedral if ts_mode else None,
+                                               recalc_hess)
             elif mode == "frozen":
-                abs_protocol = self._build_frozen_protocol(abs_protocol, ".", self.base_args.dihedral, self.base_args.fix)
+                abs_protocol = self._build_frozen_protocol(abs_protocol, ".", self.base_args.dihedral,
+                                                           self.base_args.fix, recalc_hess, ts_mode)
 
             enan_args = self._build_enan_args(abs_ensemble, abs_protocol, mode)
             old_argv = sys.argv
