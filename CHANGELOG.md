@@ -18,6 +18,10 @@ Versions follow the git release tags (no "v": 1.0.0).
   scan, DyNEB and SE-GSM on the DFT surface (e.g. B3LYP relaxed scan + TS optimisation).
 
 ### Fixed
+- `rot8 --engine orca`: the dihedral-consistency correction built ORCA without `--basis`,
+  `--cpu`, `--add-input` and `EnGrad` (input `! <functional> None nopop`), so every flipped
+  conformer failed with ORCA exit status 4 and was discarded. It now uses the same calculator
+  as the path search, running in `dihedral_correction/orca`.
 - A path search that breaks a bond of the reactant (in the TS guess or the product) is now a
   failure for that conformer, instead of handing a fragmented molecule to the TS optimisation
   and to the next rotation step (e.g. SE-GSM opening the ring of roussel/Me with UMA).

@@ -474,7 +474,7 @@ class TestRot8Runner:
                 str(ensemble), [0, 1, 2, 3], 180.0, str(tmp_path / "rot_out")
             )
 
-    @patch("rot8.runners.rot8.get_ase_calculator")
+    @patch("rot8.runners.rot8.build_calculator")
     @patch("rot8.core.corrector.correct_conformer")
     @patch("rot8.core.dihedral.correct_ensemble_by_dihedral")
     def test_correct_discards_failed_conformer(
@@ -503,7 +503,7 @@ class TestRot8Runner:
         assert len(read(out_path, index=":")) == 2
         mock_logger.error.assert_called_once()
 
-    @patch("rot8.runners.rot8.get_ase_calculator")
+    @patch("rot8.runners.rot8.build_calculator")
     @patch("rot8.core.corrector.correct_conformer", side_effect=RuntimeError("boom"))
     @patch("rot8.core.dihedral.correct_ensemble_by_dihedral")
     def test_correct_all_failed_raises(
@@ -516,6 +516,35 @@ class TestRot8Runner:
 
         with pytest.raises(RuntimeError, match="every conformer"):
             runner.correct([h2o_atoms.copy()], [0, 1, 2, 3], mock_logger, work_dir=str(tmp_path))
+
+    @patch("rotobond.core.workflow.get_ase_calculator")
+    @patch("rot8.core.corrector.correct_conformer")
+    @patch("rot8.core.dihedral.correct_ensemble_by_dihedral")
+    def test_correct_orca_calculator(
+        self, mock_plan: MagicMock, mock_correct: MagicMock, mock_get: MagicMock, base_args: MagicMock, mock_logger: MagicMock, h2o_atoms: Atoms, tmp_path: Path
+    ) -> None:
+        """ORCA corrections get basis, cpu, add_input, EnGrad and their own directory."""
+        from rot8.core.dihedral import CorrectionPlan
+
+        base_args.engine = "orca"
+        base_args.method = "B3LYP"
+        base_args.basis = "def2-SVP"
+        base_args.add_input = "D3BJ"
+        base_args.task = None
+        calc = MagicMock()
+        calc.parameters = {"orcasimpleinput": "B3LYP def2-SVP nopop"}
+        mock_get.return_value = calc
+        mock_plan.return_value = CorrectionPlan(n_corrected=1, corrections={0: 10.0})
+        mock_correct.return_value = h2o_atoms.copy()
+
+        Rot8Runner(base_args).correct([h2o_atoms.copy()], [0, 1, 2, 3], mock_logger, work_dir=str(tmp_path))
+
+        args, kwargs = mock_get.call_args
+        assert args == ("orca",)
+        assert kwargs["basis"] == "def2-SVP" and kwargs["cpu"] == 8 and kwargs["add_input"] == "D3BJ"
+        assert kwargs["directory"] == str(tmp_path / "dihedral_correction" / "orca")
+        assert calc.parameters["orcasimpleinput"].endswith(" EnGrad")
+        assert mock_correct.call_args.kwargs["calculator"] is calc
 
 
 class TestTsMode:

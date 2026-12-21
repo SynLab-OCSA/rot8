@@ -10,7 +10,7 @@ from ase import Atoms
 from ase.io import write
 
 from rotobond.cli import run as run_rotobond
-from enan_calculators import get_ase_calculator
+from rotobond.core.workflow import build_calculator
 
 from rot8.runners._workdir import work_in_dir
 from rot8.core.dihedral import CorrectionPlan
@@ -70,13 +70,12 @@ class Rot8Runner:
             write(out_path, atoms_list)
             return out_path, plan
 
-        calculator = get_ase_calculator(
-            self.base_args.engine,
-            charge=self.base_args.charge,
-            mult=self.base_args.mult,
-            method=self.base_args.method,
-            solvent=self.base_args.solvent,
-            **({"task": task} if (task := getattr(self.base_args, "task", None)) else {}),
+        a = self.base_args
+        calculator = build_calculator(
+            a.engine, charge=a.charge, mult=a.mult, method=a.method, solvent=a.solvent,
+            task=getattr(a, "task", None), basis=getattr(a, "basis", None),
+            cpu=getattr(a, "cpu", 1), add_input=getattr(a, "add_input", "") or "",
+            directory=os.path.join(os.path.abspath(work_dir), "dihedral_correction", "orca"),
         )
 
         failed: list[int] = []

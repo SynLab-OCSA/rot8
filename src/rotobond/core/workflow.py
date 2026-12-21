@@ -24,6 +24,38 @@ def convert_to_single_point(atoms: Atoms) -> Atoms:
     return atoms_copy
 
 
+def build_calculator(
+    engine: str,
+    charge: int,
+    mult: int,
+    method: str,
+    solvent: str | None = None,
+    task: str | None = None,
+    basis: str | None = None,
+    cpu: int = 1,
+    add_input: str = "",
+    directory: str | None = None,
+) -> Calculator:
+    """Build an ASE calculator through ``enan_calculators``.
+
+    ML engines take the model (and task); ORCA takes the functional as ``method``,
+    ``basis``, ``add_input`` and ``cpu``, runs in ``directory`` (each call restarts
+    from the previous ``orca.gbw``) and computes the gradient (``EnGrad``) that the
+    optimisers, the NEB and SE-GSM need.
+    """
+    if engine.lower() == "orca":
+        calc = get_ase_calculator(
+            "orca", charge=charge, mult=mult, method=method, solvent=solvent,
+            basis=basis, cpu=cpu, add_input=add_input, directory=directory,
+        )
+        calc.parameters["orcasimpleinput"] += " EnGrad"
+        return calc
+    return get_ase_calculator(
+        engine, charge=charge, mult=mult, method=method, solvent=solvent,
+        **({"task": task} if task else {}),
+    )
+
+
 class Rot8Workflow:
     """Main workflow orchestrator for the rotational barrier search.
 
@@ -77,25 +109,12 @@ class Rot8Workflow:
         os.makedirs(self.work_dir, exist_ok=True)
 
     def _calculator(self) -> Calculator:
-        """Build the ASE calculator of the path search through ``enan_calculators``.
-
-        ML engines take the model (and task); ORCA takes the functional as ``method``,
-        ``basis``, ``add_input`` and ``cpu``, runs in ``work_dir/orca`` (each call restarts
-        from the previous ``orca.gbw``) and computes the gradient (``EnGrad``) that the
-        optimisers, the NEB and SE-GSM need.
-        """
+        """Build the ASE calculator of the path search (ORCA runs in ``work_dir/orca``)."""
         s = self.settings
-        if s.engine.lower() == "orca":
-            calc = get_ase_calculator(
-                "orca", charge=s.charge, mult=s.mult, method=s.method, solvent=s.solvent,
-                basis=s.basis, cpu=s.cpu, add_input=s.add_input,
-                directory=str(self.work_dir / "orca"),
-            )
-            calc.parameters["orcasimpleinput"] += " EnGrad"
-            return calc
-        return get_ase_calculator(
+        return build_calculator(
             s.engine, charge=s.charge, mult=s.mult, method=s.method, solvent=s.solvent,
-            **({"task": s.task} if s.task else {}),
+            task=s.task, basis=s.basis, cpu=s.cpu, add_input=s.add_input,
+            directory=str(self.work_dir / "orca"),
         )
 
     def _save(self, filename: str, atoms: Atoms | list[Atoms]) -> None:
